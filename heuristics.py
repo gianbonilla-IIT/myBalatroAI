@@ -1,0 +1,190 @@
+from scoring import _edition
+
+# Baseline hand-crafted weights (Chromosome 0)
+BASE_WEIGHTS = {
+    "w_chips": 1.0,           # Value of chip-focused jokers
+    "w_flat_mult": 4.0,       # Value of flat +Mult jokers
+    "w_x_mult": 25.0,         # Value of multiplicative XMult jokers
+    "w_econ_joker": 14.0,     # Value of economy / utility jokers
+    "w_money": 1.5,           # Value per $1 kept (especially up to the $25 interest cap)
+    "w_planet": 8.0,          # Value of upgrading a poker hand via Planet
+    "w_tarot": 5.0,           # Value of Tarot enhancement / utility cards
+    "w_voucher": 16.0,        # Value of permanent Vouchers
+    "w_discard_bias": 0.90,   # Risk factor applied to expected post-discard score gain
+    "w_skip_threshold": 15.0, # Minimum tag score required to skip Small/Big Blind
+    "w_reroll_prior": 10.0,   # Expected value of seeing fresh shop cards on a reroll
+}
+
+# Categorized Joker archetypes for build evaluation in the shop
+XMULT_JOKERS = {
+    "j_stencil", "j_loyalty_card", "j_steel_joker", "j_blackboard",
+    "j_constellation", "j_cavendish", "j_card_sharp", "j_madness",
+    "j_vampire", "j_hologram", "j_baron", "j_obelisk", "j_photograph",
+    "j_lucky_cat", "j_baseball", "j_ancient", "j_ramen", "j_campfire",
+    "j_acrobat", "j_throwback", "j_bloodstone", "j_glass", "j_flower_pot",
+    "j_idol", "j_seeing_double", "j_hit_the_road", "j_duo", "j_trio",
+    "j_family", "j_order", "j_tribe", "j_drivers_license", "j_caino",
+    "j_triboulet", "j_yorick", "j_blueprint", "j_brainstorm",
+}
+
+FLAT_MULT_JOKERS = {
+    "j_joker", "j_greedy_joker", "j_lusty_joker", "j_wrathful_joker",
+    "j_gluttenous_joker", "j_jolly", "j_zany", "j_mad", "j_crazy",
+    "j_droll", "j_half", "j_ceremonial", "j_mystic_summit", "j_misprint",
+    "j_raised_fist", "j_fibonacci", "j_abstract", "j_gros_michel",
+    "j_even_steven", "j_scholar", "j_supernova", "j_ride_the_bus",
+    "j_green_joker", "j_red_card", "j_erosion", "j_fortune_teller",
+    "j_flash", "j_popcorn", "j_trousers", "j_walkie_talkie",
+    "j_smiley", "j_swashbuckler", "j_onyx_agate", "j_shoot_the_moon",
+    "j_bootstraps",
+}
+
+CHIP_JOKERS = {
+    "j_sly", "j_wily", "j_clever", "j_devious", "j_crafty", "j_banner",
+    "j_scary_face", "j_odd_todd", "j_runner", "j_ice_cream", "j_blue_joker",
+    "j_hiker", "j_square", "j_stone", "j_bull", "j_castle", "j_arrowhead",
+    "j_wee", "j_stuntman",
+}
+
+ECON_UTIL_JOKERS = {
+    "j_four_fingers", "j_mime", "j_credit_card", "j_chaos", "j_delayed_grat",
+    "j_hack", "j_pareidolia", "j_business", "j_space", "j_egg", "j_burglar",
+    "j_dna", "j_splash", "j_faceless", "j_todo_list", "j_riff_raff",
+    "j_shortcut", "j_vagabond", "j_cloud_9", "j_rocket", "j_midas_mask",
+    "j_gift", "j_turtle_bean", "j_reserved_parking", "j_mail", "j_to_the_moon",
+    "j_hallucination", "j_juggler", "j_drunkard", "j_golden", "j_trading",
+    "j_ticket", "j_sock_and_buskin", "j_troubadour", "j_certificate",
+    "j_smeared", "j_hanging_chad", "j_rough_gem", "j_oops", "j_merry_andy",
+    "j_satellite", "j_cartomancer", "j_astronomer", "j_burnt", "j_chicot",
+    "j_perkeo",
+}
+
+HIGH_VALUE_TAGS = {
+    "Investment Tag": 22.0,
+    "Rare Tag": 20.0,
+    "Negative Tag": 24.0,
+    "Polychrome Tag": 20.0,
+    "Uncommon Tag": 16.0,
+    "Coupon Tag": 18.0,
+    "Economy Tag": 18.0,
+    "Buffoon Tag": 15.0,
+}
+
+
+def score_joker(joker: dict, weights: dict, ante_num: int = 1) -> float:
+    """Estimate the strategic value of owning a specific Joker."""
+    key = joker.get("key", "")
+    ed = _edition(joker)
+    val = 6.0  # Baseline floor for any Joker
+
+    if key in XMULT_JOKERS:
+        # XMult scales strongly in mid-to-late Antes
+        val = weights["w_x_mult"] * (1.0 + 0.1 * max(0, ante_num - 1))
+    elif key in FLAT_MULT_JOKERS:
+        val = weights["w_flat_mult"] * 4.0
+    elif key in CHIP_JOKERS:
+        val = weights["w_chips"] * 14.0
+    elif key in ECON_UTIL_JOKERS:
+        # Economy jokers are worth more early in the run
+        early_bonus = 1.3 if ante_num <= 3 else 0.7
+        val = weights["w_econ_joker"] * early_bonus
+
+    # Edition bonuses
+    if ed == "NEGATIVE":
+        val += 18.0  # Effectively a free Joker slot
+    elif ed == "POLYCHROME":
+        val += weights["w_x_mult"] * 0.6
+    elif ed == "HOLO":
+        val += weights["w_flat_mult"] * 2.5
+    elif ed == "FOIL":
+        val += weights["w_chips"] * 10.0
+
+    # Penalize rental/perishable slightly
+    mod = joker.get("modifier", {})
+    if mod.get("rental"):
+        val -= 6.0
+    if mod.get("perishable") is not None:
+        val -= 4.0
+
+    return val
+
+
+def score_shop_card(item: dict, weights: dict, ante_num: int = 1) -> float:
+    """Evaluate the immediate strategic benefit of buying a shop item (card/voucher/pack)."""
+    card_set = item.get("set", "")
+    key = item.get("key", "")
+
+    if card_set == "JOKER":
+        return score_joker(item, weights, ante_num)
+    if card_set == "PLANET":
+        return weights["w_planet"]
+    if card_set == "TAROT":
+        if key in ("c_hermit", "c_temperance"):
+            return weights["w_tarot"] * 2.2
+        return weights["w_tarot"]
+    if card_set == "SPECTRAL":
+        if key in ("c_soul", "c_black_hole", "c_immolate"):
+            return weights["w_tarot"] * 2.5
+        return weights["w_tarot"] * 1.3
+    if card_set == "VOUCHER":
+        if key in ("v_antimatter", "v_grabber", "v_wasteful", "v_seed_money", "v_money_tree", "v_clearance_sale", "v_liquidation"):
+            return weights["w_voucher"] * 1.4
+        return weights["w_voucher"]
+    if card_set == "BOOSTER":
+        if "buffoon" in key:
+            return weights["w_x_mult"] * 0.65
+        if "celestial" in key:
+            return weights["w_planet"] * 1.1
+        if "arcana" in key:
+            return weights["w_tarot"] * 1.1
+        return 7.0
+    return 4.0
+
+
+def evaluate_build(jokers: list[dict], money: int, ante_num: int, weights: dict) -> float:
+    """
+    State evaluation function used by Hill-Climbing in the shop.
+    Balances total Joker power against cash reserves (interest thresholds).
+    """
+    joker_score = sum(score_joker(j, weights, ante_num) for j in jokers)
+
+    # Money has diminishing returns past the $25 max interest threshold
+    interest_cash = min(max(0, money), 25)
+    excess_cash = max(0, money - 25)
+    money_score = weights["w_money"] * (interest_cash + 0.4 * excess_cash)
+
+    return joker_score + money_score
+
+
+def score_tag(tag_name: str, state: dict, weights: dict) -> float:
+    """Evaluate whether skipping a Small or Big Blind for its Tag is worthwhile."""
+    # Never skip in Ante 1 Round 1 if we have 0 Jokers and little money
+    if state.get("ante_num", 1) == 1 and len(state.get("jokers", {}).get("cards", [])) == 0:
+        return 0.0
+    return HIGH_VALUE_TAGS.get(tag_name, 5.0)
+
+
+def get_optimal_joker_order(jokers: list[dict]) -> list[int]:
+    """
+    Return the permutation of indices [0..n-1] placing +Chips/+Mult jokers left of XMult jokers,
+    and placing j_blueprint immediately to the left of the highest-scoring XMult joker.
+    """
+    n = len(jokers)
+    if n <= 1:
+        return list(range(n))
+
+    def priority(idx: int) -> int:
+        key = jokers[idx].get("key", "")
+        if key == "j_brainstorm":
+            return 4  # Keep away from slot 0 so slot 0 can be copied
+        if key in CHIP_JOKERS or key in ECON_UTIL_JOKERS:
+            return 0
+        if key in FLAT_MULT_JOKERS:
+            return 1
+        if key == "j_blueprint":
+            return 2  # Placed right before XMult jokers
+        if key in XMULT_JOKERS:
+            return 3
+        return 1
+
+    return sorted(range(n), key=priority)
