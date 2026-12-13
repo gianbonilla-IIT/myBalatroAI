@@ -50,7 +50,7 @@ def _held_card_retention_penalty(held_cards: list[dict], played_cards: list[dict
     return penalty
 
 
-def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 35) -> tuple[str, list[int]]:
+def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 15) -> tuple[str, list[int]]:
     """
     Combine Greedy Best-First Search (for playing hands) with 1-ply Depth-Limited Search
     (for discarding) and return ("play" | "discard", sorted_card_indices).
@@ -112,8 +112,8 @@ def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 35) -> 
     for k in range(1, max_draw + 1):
         # Cap candidate subsets at a given size to keep turn latency snappy
         combos = list(itertools.combinations(discardable_indices, k))
-        if len(combos) > 25:
-            combos = random.sample(combos, 25)
+        if len(combos) > 12:
+            combos = random.sample(combos, 12)
 
         for d_combo in combos:
             d_set = set(d_combo)
@@ -194,19 +194,18 @@ def run_shop_hill_climbing(
         best_val = current_val
         best_action: tuple[str, int | None] = ("leave", None)
 
-        # Neighbor 1: Buy a card in shop (restrict to JOKER and PLANET to avoid Tarot target hangs)
+        # Neighbor 1: Buy any affordable card in shop (Joker, Planet, Tarot, Spectral, or Playing Card)
         for i, item in enumerate(shop_cards):
             cost = _cost_field(item, "buy", 999)
             if cost > money:
                 continue
-            item_set = item.get("set", "")
-            if item_set not in ("JOKER", "PLANET"):
-                continue
 
+            item_set = item.get("set", "")
             is_negative = _mod_field(item, "edition") == "NEGATIVE"
+
             if item_set == "JOKER" and len(jokers) >= joker_limit and not is_negative:
                 continue
-            if item_set == "PLANET" and len(cons_cards) >= cons_limit and not is_negative:
+            if item_set in ("PLANET", "TAROT", "SPECTRAL") and len(cons_cards) >= cons_limit and not is_negative:
                 continue
 
             sim_jokers = jokers + [item] if item_set == "JOKER" else jokers
@@ -271,7 +270,7 @@ def run_shop_hill_climbing(
             elif act_type == "buy_pack" and idx is not None and idx < len(packs):
                 item_info = f" [{packs[idx].get('key')}]"
             print(f"    [SHOP] {act_type} (idx={idx}){item_info} | Build: {current_val:.1f} -> {best_val:.1f} | ${money}")
-            
+
         if decision_log is not None:
             decision_log.append(("SHOP", act_type, idx))
 
@@ -289,12 +288,18 @@ def run_shop_hill_climbing(
 
         state = client.get_public_state(raw_state)
 
-        # Immediately use any newly bought Planet consumable
+        # Immediately use any consumable that does not require hand card targets
         cons_now = state.get("consumables", {}).get("cards", [])
         for c_idx, cons in enumerate(cons_now):
-            if cons.get("set") == "PLANET":
+            c_set = cons.get("set", "")
+            c_key = cons.get("key", "")
+            if c_set == "PLANET" or (c_set in ("TAROT", "SPECTRAL") and c_key not in TAROT_TARGET_COUNTS):
+                if c_key == "c_judgement" and len(state.get("jokers", {}).get("cards", [])) >= joker_limit:
+                    continue
+                if verbose:
+                    print(f"    [SHOP] Using consumable [{c_set}: {c_key}]")
                 if decision_log is not None:
-                    decision_log.append(("USE_PLANET", cons.get("key")))
+                    decision_log.append(("USE_CONSUMABLE", c_key))
                 raw_state = client.rpc("use", {"consumable": c_idx})
                 state = client.get_public_state(raw_state)
                 break
