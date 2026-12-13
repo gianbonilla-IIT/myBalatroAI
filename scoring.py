@@ -35,20 +35,43 @@ def _card_suit(card: dict) -> str:
     return card.get("value", {}).get("suit", "")
 
 
+def _modifier(card: dict) -> dict:
+    mod = card.get("modifier")
+    return mod if isinstance(mod, dict) else {}
+
+
+def _card_state(card: dict) -> dict:
+    st = card.get("state")
+    return st if isinstance(st, dict) else {}
+
+
+def _card_value(card: dict) -> dict:
+    val = card.get("value")
+    return val if isinstance(val, dict) else {}
+
+
+def _card_rank(card: dict) -> str:
+    return _card_value(card).get("rank", "")
+
+
+def _card_suit(card: dict) -> str:
+    return _card_value(card).get("suit", "")
+
+
 def _enhancement(card: dict) -> str | None:
-    return card.get("modifier", {}).get("enhancement")
+    return _modifier(card).get("enhancement")
 
 
 def _edition(card: dict) -> str | None:
-    return card.get("modifier", {}).get("edition")
+    return _modifier(card).get("edition")
 
 
 def _seal(card: dict) -> str | None:
-    return card.get("modifier", {}).get("seal")
+    return _modifier(card).get("seal")
 
 
 def _is_debuffed(card: dict) -> bool:
-    return bool(card.get("state", {}).get("debuff", False))
+    return bool(_card_state(card).get("debuff", False))
 
 
 def _is_stone(card: dict) -> bool:

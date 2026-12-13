@@ -152,6 +152,16 @@ def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 35) -> 
     return "play", sorted(best_play_indices)
 
 
+def _cost_field(item: dict, field: str, default: int = 999) -> int:
+    cost = item.get("cost")
+    return cost.get(field, default) if isinstance(cost, dict) else default
+
+
+def _mod_field(item: dict, field: str, default=None):
+    mod = item.get("modifier")
+    return mod.get(field, default) if isinstance(mod, dict) else default
+
+
 def run_shop_hill_climbing(
     client: BalatroClient,
     state: dict,
@@ -185,11 +195,11 @@ def run_shop_hill_climbing(
 
         # Neighbor 1: Buy a card in shop (Joker, Planet, Tarot, Playing Card)
         for i, item in enumerate(shop_cards):
-            cost = item.get("cost", {}).get("buy", 999)
+            cost = _cost_field(item, "buy", 999)
             if cost > money:
                 continue
             item_set = item.get("set", "")
-            is_negative = item.get("modifier", {}).get("edition") == "NEGATIVE"
+            is_negative = _mod_field(item, "edition") == "NEGATIVE"
 
             if item_set == "JOKER" and len(jokers) >= joker_limit and not is_negative:
                 continue
@@ -206,7 +216,7 @@ def run_shop_hill_climbing(
 
         # Neighbor 2: Buy a Voucher
         for i, v in enumerate(vouchers):
-            cost = v.get("cost", {}).get("buy", 999)
+            cost = _cost_field(v, "buy", 999)
             if cost <= money:
                 bonus = score_shop_card(v, weights, ante_num)
                 new_val = evaluate_build(jokers, money - cost, ante_num, weights) + bonus
@@ -216,7 +226,7 @@ def run_shop_hill_climbing(
 
         # Neighbor 3: Buy a Booster Pack
         for i, p in enumerate(packs):
-            cost = p.get("cost", {}).get("buy", 999)
+            cost = _cost_field(p, "buy", 999)
             if cost <= money:
                 bonus = score_shop_card(p, weights, ante_num)
                 new_val = evaluate_build(jokers, money - cost, ante_num, weights) + bonus
@@ -226,9 +236,9 @@ def run_shop_hill_climbing(
 
         # Neighbor 4: Sell a non-eternal Joker (useful to free a slot or hit interest threshold)
         for i, j in enumerate(jokers):
-            if j.get("modifier", {}).get("eternal"):
+            if _mod_field(j, "eternal", False):
                 continue
-            sell_val = j.get("cost", {}).get("sell", 0)
+            sell_val = _cost_field(j, "sell", 0)
             sim_jokers = [other for idx, other in enumerate(jokers) if idx != i]
             new_val = evaluate_build(sim_jokers, money + sell_val, ante_num, weights)
             if new_val > best_val:
@@ -237,7 +247,6 @@ def run_shop_hill_climbing(
 
         # Neighbor 5: Reroll the shop
         if money >= reroll_cost:
-            # Only reroll if we still have enough money left after rerolling to buy a ~$6 item
             post_reroll_cash = money - reroll_cost
             if post_reroll_cash >= 6:
                 expected_gain = weights["w_reroll_prior"] * (0.6 if len(jokers) < joker_limit else 0.25)
@@ -259,7 +268,6 @@ def run_shop_hill_climbing(
             raw_state = client.rpc("buy", {"voucher": idx})
         elif act_type == "buy_pack":
             raw_state = client.rpc("buy", {"pack": idx})
-            # Opening a pack transitions to SMODS_BOOSTER_OPENED; let main loop handle it
             return raw_state
         elif act_type == "sell_joker":
             raw_state = client.rpc("sell", {"joker": idx})
@@ -268,7 +276,7 @@ def run_shop_hill_climbing(
 
         state = client.get_public_state(raw_state)
 
-        # Immediately use any newly bought Planet/Tarot consumable if room/applicable
+        # Immediately use any newly bought Planet consumable
         cons_now = state.get("consumables", {}).get("cards", [])
         for c_idx, cons in enumerate(cons_now):
             if cons.get("set") == "PLANET":
@@ -314,7 +322,7 @@ def handle_booster_pack(
     for i, card in enumerate(pack_cards):
         c_set = card.get("set", "")
         c_key = card.get("key", "")
-        if c_set == "JOKER" and len(jokers) >= joker_limit and card.get("modifier", {}).get("edition") != "NEGATIVE":
+        if c_set == "JOKER" and len(jokers) >= joker_limit and _mod_field(card, "edition") != "NEGATIVE":
             continue
         if c_key in TAROT_TARGET_COUNTS and len(hand_cards) < TAROT_TARGET_COUNTS[c_key]:
             continue
@@ -326,7 +334,7 @@ def handle_booster_pack(
     chosen = pack_cards[best_idx]
     chosen_key = chosen.get("key", "")
 
-    if chosen.get("set") == "JOKER" and len(jokers) >= joker_limit and chosen.get("modifier", {}).get("edition") != "NEGATIVE":
+    if chosen.get("set") == "JOKER" and len(jokers) >= joker_limit and _mod_field(chosen, "edition") != "NEGATIVE":
         if decision_log is not None:
             decision_log.append(("PACK_SKIP",))
         return client.rpc("pack", {"skip": True})
@@ -334,7 +342,6 @@ def handle_booster_pack(
     params: dict = {"card": best_idx}
     if chosen_key in TAROT_TARGET_COUNTS:
         needed = min(TAROT_TARGET_COUNTS[chosen_key], len(hand_cards))
-        # Target highest-ranked cards in hand (or lowest for Hanged Man)
         ranked = sorted(
             range(len(hand_cards)),
             key=lambda idx: _card_rank(hand_cards[idx]),

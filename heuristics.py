@@ -99,8 +99,9 @@ def score_joker(joker: dict, weights: dict, ante_num: int = 1) -> float:
     elif ed == "FOIL":
         val += weights["w_chips"] * 10.0
 
-    # Penalize rental/perishable slightly
-    mod = joker.get("modifier", {})
+    # Penalize rental/perishable slightly (safe against empty Lua table [])
+    raw_mod = joker.get("modifier")
+    mod = raw_mod if isinstance(raw_mod, dict) else {}
     if mod.get("rental"):
         val -= 6.0
     if mod.get("perishable") is not None:
