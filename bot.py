@@ -5,66 +5,74 @@
 # ]
 # ///
 
-import requests
-
-# BalatroBot API endpoint
-URL = "http://127.0.0.1:12346"
-
-def rpc(method: str, params: dict = {}) -> dict:
-    """Send a JSON-RPC 2.0 request to the BalatroBot API."""
-    response = requests.post(URL, json={
-        "jsonrpc": "2.0",
-        "method": method,
-        "params": params,
-        "id": 1,
-    })
-    data = response.json()
-    # Raise if error, otherwise return result (contains game state)
-    if "error" in data:
-        raise Exception(data["error"]["message"])
-    return data["result"]
+from client import BalatroClient
+from heuristics import BASE_WEIGHTS, score_tag
+from search import (
+    choose_hand_or_discard,
+    run_shop_hill_climbing,
+    handle_booster_pack,
+)
 
 
-def play_game():
-    """Play a complete game of Balatro."""
-    # Return to menu and start a new game
-    rpc("menu")
-    state = rpc("start", {"deck": "RED", "stake": "WHITE"})
-    print(f"Started game with seed: {state['seed']}")
+def play_episode(client: BalatroClient, weights: dict, log_decisions: bool = False) -> dict:
+    client.rpc("menu")
+    raw = client.rpc("start", {"deck": "RED", "stake": "WHITE"})
+    state = client.get_public_state(raw)
 
-    # Main game loop
+    blinds_cleared = 0
+    decision_log = []
+
     while state["state"] != "GAME_OVER":
-        match state["state"]:
-            case "BLIND_SELECT":
-                # Always select the current blind
-                state = rpc("select")
+        phase = state["state"]
 
-            case "SELECTING_HAND":
-                # Play the first 5 cards (simple strategy)
-                num_cards = min(5, len(state["hand"]["cards"]))
-                cards = list(range(num_cards))
-                state = rpc("play", {"cards": cards})
+        if phase == "BLIND_SELECT":
+            current_blind = next(
+                (b for b in state["blinds"].values() if b.get("status") == "SELECT"),
+                None,
+            )
+            if (
+                current_blind
+                and current_blind["type"] in ("SMALL", "BIG")
+                and score_tag(current_blind.get("tag_name", ""), state, weights) > weights["w_skip_threshold"]
+            ):
+                if log_decisions:
+                    decision_log.append(("SKIP", current_blind["type"], current_blind.get("tag_name")))
+                raw = client.rpc("skip")
+            else:
+                if log_decisions:
+                    decision_log.append(("SELECT", current_blind["type"] if current_blind else "UNKNOWN"))
+                raw = client.rpc("select")
 
-            case "ROUND_EVAL":
-                # Collect rewards and go to shop
-                state = rpc("cash_out")
+        elif phase == "SELECTING_HAND":
+            action, indices = choose_hand_or_discard(state, weights)
+            if log_decisions:
+                decision_log.append((action.upper(), indices))
+            raw = client.rpc(action, {"cards": indices})
 
-            case "SHOP":
-                # Skip the shop and proceed to next round
-                state = rpc("next_round")
+        elif phase == "ROUND_EVAL":
+            blinds_cleared += 1
+            raw = client.rpc("cash_out")
 
-            case _:
-                # Handle any transitional states
-                state = rpc("gamestate")
+        elif phase == "SHOP":
+            raw = run_shop_hill_climbing(client, state, weights, decision_log if log_decisions else None)
 
-    # Game ended
-    if state["won"]:
-        print(f"Victory! Final ante: {state['ante_num']}")
-    else:
-        print(f"Game over at ante {state['ante_num']}, round {state['round_num']}")
+        elif phase == "SMODS_BOOSTER_OPENED":
+            raw = handle_booster_pack(client, state, weights, decision_log if log_decisions else None)
 
-    return state["won"]
+        else:
+            raw = client.rpc("gamestate")
+
+        state = client.get_public_state(raw)
+
+    return {
+        "won": raw.get("won", False),
+        "ante_num": raw.get("ante_num", 1),
+        "blinds_cleared": blinds_cleared,
+        "decision_log": decision_log,
+    }
 
 
 if __name__ == "__main__":
-    play_game()
+    client = BalatroClient()
+    result = play_episode(client, BASE_WEIGHTS, log_decisions=True)
+    print(f"Finished: won={result['won']}, ante={result['ante_num']}, blinds_cleared={result['blinds_cleared']}")
