@@ -12,7 +12,7 @@ class BalatroClient:
         payload = {"jsonrpc": "2.0", "method": method, "id": self._req_id}
         if params is not None:
             payload["params"] = params
-        res = requests.post(self.url, json=payload).json()
+        res = requests.post(self.url, json=payload, timeout=10).json()
         if "error" in res:
             raise RuntimeError(f"RPC {method} failed: {res['error']['message']}")
         return res["result"]

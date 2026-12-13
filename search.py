@@ -167,6 +167,7 @@ def run_shop_hill_climbing(
     state: dict,
     weights: dict,
     decision_log: list | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Hill-Climbing local search in the SHOP state.
@@ -259,6 +260,9 @@ def run_shop_hill_climbing(
         if act_type == "leave":
             break
 
+        if verbose:
+            print(f"    [SHOP] {act_type} (idx={idx}) | Build: {current_val:.1f} -> {best_val:.1f} | ${money}")
+
         if decision_log is not None:
             decision_log.append(("SHOP", act_type, idx))
 
@@ -294,6 +298,9 @@ def run_shop_hill_climbing(
 
     if decision_log is not None:
         decision_log.append(("SHOP", "next_round"))
+
+    if verbose:
+        print("    [SHOP] Leaving shop -> next_round")
     return client.rpc("next_round")
 
 
@@ -302,6 +309,7 @@ def handle_booster_pack(
     state: dict,
     weights: dict,
     decision_log: list | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Select the best card from an opened booster pack (SMODS_BOOSTER_OPENED),
@@ -309,6 +317,8 @@ def handle_booster_pack(
     """
     pack_cards = state.get("pack", {}).get("cards", [])
     if not pack_cards:
+        if verbose:
+            print("    [PACK] Empty pack -> skip")
         return client.rpc("pack", {"skip": True})
 
     ante_num = state.get("ante_num", 1)
@@ -335,6 +345,8 @@ def handle_booster_pack(
     chosen_key = chosen.get("key", "")
 
     if chosen.get("set") == "JOKER" and len(jokers) >= joker_limit and _mod_field(chosen, "edition") != "NEGATIVE":
+        if verbose:
+            print("    [PACK] No Joker room -> skip")
         if decision_log is not None:
             decision_log.append(("PACK_SKIP",))
         return client.rpc("pack", {"skip": True})
@@ -349,6 +361,8 @@ def handle_booster_pack(
         )
         params["targets"] = sorted(ranked[:needed])
 
+    if verbose:
+        print(f"    [PACK] Picked {chosen_key} (params={params})")
     if decision_log is not None:
         decision_log.append(("PACK_PICK", chosen_key, params))
     return client.rpc("pack", params)
