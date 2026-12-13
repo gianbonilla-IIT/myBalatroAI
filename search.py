@@ -194,17 +194,19 @@ def run_shop_hill_climbing(
         best_val = current_val
         best_action: tuple[str, int | None] = ("leave", None)
 
-        # Neighbor 1: Buy a card in shop (Joker, Planet, Tarot, Playing Card)
+        # Neighbor 1: Buy a card in shop (restrict to JOKER and PLANET to avoid Tarot target hangs)
         for i, item in enumerate(shop_cards):
             cost = _cost_field(item, "buy", 999)
             if cost > money:
                 continue
             item_set = item.get("set", "")
-            is_negative = _mod_field(item, "edition") == "NEGATIVE"
+            if item_set not in ("JOKER", "PLANET"):
+                continue
 
+            is_negative = _mod_field(item, "edition") == "NEGATIVE"
             if item_set == "JOKER" and len(jokers) >= joker_limit and not is_negative:
                 continue
-            if item_set in ("TAROT", "PLANET", "SPECTRAL") and len(cons_cards) >= cons_limit and not is_negative:
+            if item_set == "PLANET" and len(cons_cards) >= cons_limit and not is_negative:
                 continue
 
             sim_jokers = jokers + [item] if item_set == "JOKER" else jokers
@@ -261,8 +263,15 @@ def run_shop_hill_climbing(
             break
 
         if verbose:
-            print(f"    [SHOP] {act_type} (idx={idx}) | Build: {current_val:.1f} -> {best_val:.1f} | ${money}")
-
+            item_info = ""
+            if act_type == "buy_card" and idx is not None and idx < len(shop_cards):
+                item_info = f" [{shop_cards[idx].get('set')}: {shop_cards[idx].get('key')}]"
+            elif act_type == "buy_voucher" and idx is not None and idx < len(vouchers):
+                item_info = f" [{vouchers[idx].get('key')}]"
+            elif act_type == "buy_pack" and idx is not None and idx < len(packs):
+                item_info = f" [{packs[idx].get('key')}]"
+            print(f"    [SHOP] {act_type} (idx={idx}){item_info} | Build: {current_val:.1f} -> {best_val:.1f} | ${money}")
+            
         if decision_log is not None:
             decision_log.append(("SHOP", act_type, idx))
 
