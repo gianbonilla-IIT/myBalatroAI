@@ -1,0 +1,347 @@
+import itertools
+import random
+from client import BalatroClient
+from scoring import estimate_hand_score, _enhancement, _card_rank
+from heuristics import (
+    evaluate_build,
+    score_joker,
+    score_shop_card,
+    get_optimal_joker_order,
+)
+
+# Tarot cards in booster packs that require 1 or 2 target cards from hand
+TAROT_TARGET_COUNTS = {
+    "c_magician": 2,
+    "c_empress": 2,
+    "c_heirophant": 2,
+    "c_lovers": 1,
+    "c_chariot": 1,
+    "c_justice": 1,
+    "c_strength": 2,
+    "c_hanged_man": 2,
+    "c_death": 2,
+    "c_devil": 1,
+    "c_tower": 1,
+    "c_star": 3,
+    "c_moon": 3,
+    "c_sun": 3,
+    "c_world": 3,
+}
+
+
+def _get_target_score(state: dict) -> float:
+    """Read the target chips required for the currently active blind."""
+    for blind in state.get("blinds", {}).values():
+        if blind.get("status") == "CURRENT":
+            return float(blind.get("score", 300))
+    return 300.0
+
+
+def _held_card_retention_penalty(held_cards: list[dict], played_cards: list[dict], target_remaining: float, expected_score: float) -> float:
+    """
+    Small tie-breaker / conservation adjustment:
+    - Penalize spending high-value Steel/Gold/Blue-Seal cards if we aren't clearing the blind yet.
+    """
+    penalty = 0.0
+    for c in played_cards:
+        enh = _enhancement(c)
+        if enh in ("STEEL", "GOLD") and expected_score < target_remaining:
+            penalty += 15.0
+    return penalty
+
+
+def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 35) -> tuple[str, list[int]]:
+    """
+    Combine Greedy Best-First Search (for playing hands) with 1-ply Depth-Limited Search
+    (for discarding) and return ("play" | "discard", sorted_card_indices).
+    """
+    hand_cards = state.get("hand", {}).get("cards", [])
+    n_hand = len(hand_cards)
+    if n_hand == 0:
+        return "play", []
+
+    target_total = _get_target_score(state)
+    current_chips = float(state.get("round", {}).get("chips", 0))
+    chips_needed = max(1.0, target_total - current_chips)
+
+    hands_left = state.get("round", {}).get("hands_left", 1)
+    discards_left = state.get("round", {}).get("discards_left", 0)
+    remaining_deck = state.get("remaining_deck", [])
+
+    # 1. Greedy Best-First Search over all 1..5 card plays
+    best_play_indices: list[int] = [0]
+    best_play_score = -1.0
+    best_play_utility = -1e18
+
+    all_indices = list(range(n_hand))
+    for k in range(1, min(5, n_hand) + 1):
+        for combo in itertools.combinations(all_indices, k):
+            combo_set = set(combo)
+            played = [hand_cards[i] for i in combo]
+            held = [hand_cards[i] for i in all_indices if i not in combo_set]
+
+            raw_score = estimate_hand_score(played, held, state)
+            penalty = _held_card_retention_penalty(held, played, chips_needed, raw_score)
+            utility = raw_score - penalty
+
+            if utility > best_play_utility:
+                best_play_utility = utility
+                best_play_score = raw_score
+                best_play_indices = list(combo)
+
+    # If the best play clears the blind right now (or we have 0 discards left), play immediately
+    if best_play_score >= chips_needed or discards_left <= 0 or len(remaining_deck) == 0:
+        return "play", best_play_indices
+
+    # 2. 1-Ply Depth-Limited Search over candidate discards (1..5 cards)
+    # To keep search fast (~15-30ms), evaluate discarding subsets of non-held cards
+    # (never discard cards that are part of our current best hand unless best hand is weak High Card/Pair)
+    best_play_set = set(best_play_indices)
+    discardable_indices = [i for i in all_indices if i not in best_play_set]
+    if len(discardable_indices) == 0 or best_play_score < chips_needed * 0.35:
+        # Allow discarding any card if our current best hand is far below target
+        discardable_indices = all_indices
+
+    best_discard_indices: list[int] | None = None
+    best_discard_ev = best_play_score
+
+    # Pre-generate Monte Carlo draw samples of size up to 5 from remaining_deck
+    max_draw = min(5, len(discardable_indices), len(remaining_deck))
+    drawn_pools = [random.sample(remaining_deck, max_draw) for _ in range(mc_samples)]
+
+    for k in range(1, max_draw + 1):
+        # Cap candidate subsets at a given size to keep turn latency snappy
+        combos = list(itertools.combinations(discardable_indices, k))
+        if len(combos) > 25:
+            combos = random.sample(combos, 25)
+
+        for d_combo in combos:
+            d_set = set(d_combo)
+            kept_cards = [hand_cards[i] for i in all_indices if i not in d_set]
+
+            total_next_best = 0.0
+            for pool in drawn_pools:
+                sim_hand = kept_cards + pool[:k]
+                # Evaluate best 5-card or full-subset play in the simulated post-discard hand
+                sim_best = 0.0
+                sim_n = len(sim_hand)
+                # Fast check: check 5-card combos (or max available) + best single/pair
+                check_sizes = [min(5, sim_n)] if sim_n >= 5 else [sim_n]
+                if sim_n > 2 and 2 not in check_sizes:
+                    check_sizes.append(2)
+                for sz in check_sizes:
+                    for p_idx in itertools.combinations(range(sim_n), sz):
+                        p_set = set(p_idx)
+                        p_cards = [sim_hand[idx] for idx in p_idx]
+                        h_cards = [sim_hand[idx] for idx in range(sim_n) if idx not in p_set]
+                        sc = estimate_hand_score(p_cards, h_cards, state)
+                        if sc > sim_best:
+                            sim_best = sc
+                total_next_best += sim_best
+
+            expected_next_score = (total_next_best / mc_samples) * weights["w_discard_bias"]
+
+            # Only prefer discarding if expected next hand meaningfully improves our chance to clear
+            if expected_next_score > best_discard_ev and (expected_next_score >= chips_needed or hands_left > 1):
+                best_discard_ev = expected_next_score
+                best_discard_indices = list(d_combo)
+
+    if best_discard_indices is not None:
+        return "discard", sorted(best_discard_indices)
+
+    return "play", sorted(best_play_indices)
+
+
+def run_shop_hill_climbing(
+    client: BalatroClient,
+    state: dict,
+    weights: dict,
+    decision_log: list | None = None,
+) -> dict:
+    """
+    Hill-Climbing local search in the SHOP state.
+    Evaluates all legal single-step neighbors (buy card/voucher/pack, sell joker, reroll, leave)
+    and executes the highest-improving step until a local optimum is reached.
+    """
+    raw_state = None
+    max_steps = 12  # Safety bound against infinite reroll loops
+
+    for _ in range(max_steps):
+        money = state.get("money", 0)
+        ante_num = state.get("ante_num", 1)
+        jokers = state.get("jokers", {}).get("cards", [])
+        joker_limit = state.get("jokers", {}).get("limit", 5)
+        cons_cards = state.get("consumables", {}).get("cards", [])
+        cons_limit = state.get("consumables", {}).get("limit", 2)
+
+        shop_cards = state.get("shop", {}).get("cards", [])
+        vouchers = state.get("vouchers", {}).get("cards", [])
+        packs = state.get("packs", {}).get("cards", [])
+        reroll_cost = state.get("round", {}).get("reroll_cost", 5)
+
+        current_val = evaluate_build(jokers, money, ante_num, weights)
+        best_val = current_val
+        best_action: tuple[str, int | None] = ("leave", None)
+
+        # Neighbor 1: Buy a card in shop (Joker, Planet, Tarot, Playing Card)
+        for i, item in enumerate(shop_cards):
+            cost = item.get("cost", {}).get("buy", 999)
+            if cost > money:
+                continue
+            item_set = item.get("set", "")
+            is_negative = item.get("modifier", {}).get("edition") == "NEGATIVE"
+
+            if item_set == "JOKER" and len(jokers) >= joker_limit and not is_negative:
+                continue
+            if item_set in ("TAROT", "PLANET", "SPECTRAL") and len(cons_cards) >= cons_limit and not is_negative:
+                continue
+
+            sim_jokers = jokers + [item] if item_set == "JOKER" else jokers
+            bonus = 0.0 if item_set == "JOKER" else score_shop_card(item, weights, ante_num)
+            new_val = evaluate_build(sim_jokers, money - cost, ante_num, weights) + bonus
+
+            if new_val > best_val:
+                best_val = new_val
+                best_action = ("buy_card", i)
+
+        # Neighbor 2: Buy a Voucher
+        for i, v in enumerate(vouchers):
+            cost = v.get("cost", {}).get("buy", 999)
+            if cost <= money:
+                bonus = score_shop_card(v, weights, ante_num)
+                new_val = evaluate_build(jokers, money - cost, ante_num, weights) + bonus
+                if new_val > best_val:
+                    best_val = new_val
+                    best_action = ("buy_voucher", i)
+
+        # Neighbor 3: Buy a Booster Pack
+        for i, p in enumerate(packs):
+            cost = p.get("cost", {}).get("buy", 999)
+            if cost <= money:
+                bonus = score_shop_card(p, weights, ante_num)
+                new_val = evaluate_build(jokers, money - cost, ante_num, weights) + bonus
+                if new_val > best_val:
+                    best_val = new_val
+                    best_action = ("buy_pack", i)
+
+        # Neighbor 4: Sell a non-eternal Joker (useful to free a slot or hit interest threshold)
+        for i, j in enumerate(jokers):
+            if j.get("modifier", {}).get("eternal"):
+                continue
+            sell_val = j.get("cost", {}).get("sell", 0)
+            sim_jokers = [other for idx, other in enumerate(jokers) if idx != i]
+            new_val = evaluate_build(sim_jokers, money + sell_val, ante_num, weights)
+            if new_val > best_val:
+                best_val = new_val
+                best_action = ("sell_joker", i)
+
+        # Neighbor 5: Reroll the shop
+        if money >= reroll_cost:
+            # Only reroll if we still have enough money left after rerolling to buy a ~$6 item
+            post_reroll_cash = money - reroll_cost
+            if post_reroll_cash >= 6:
+                expected_gain = weights["w_reroll_prior"] * (0.6 if len(jokers) < joker_limit else 0.25)
+                new_val = evaluate_build(jokers, post_reroll_cash, ante_num, weights) + expected_gain
+                if new_val > best_val:
+                    best_val = new_val
+                    best_action = ("reroll", None)
+
+        act_type, idx = best_action
+        if act_type == "leave":
+            break
+
+        if decision_log is not None:
+            decision_log.append(("SHOP", act_type, idx))
+
+        if act_type == "buy_card":
+            raw_state = client.rpc("buy", {"card": idx})
+        elif act_type == "buy_voucher":
+            raw_state = client.rpc("buy", {"voucher": idx})
+        elif act_type == "buy_pack":
+            raw_state = client.rpc("buy", {"pack": idx})
+            # Opening a pack transitions to SMODS_BOOSTER_OPENED; let main loop handle it
+            return raw_state
+        elif act_type == "sell_joker":
+            raw_state = client.rpc("sell", {"joker": idx})
+        elif act_type == "reroll":
+            raw_state = client.rpc("reroll")
+
+        state = client.get_public_state(raw_state)
+
+        # Immediately use any newly bought Planet/Tarot consumable if room/applicable
+        cons_now = state.get("consumables", {}).get("cards", [])
+        for c_idx, cons in enumerate(cons_now):
+            if cons.get("set") == "PLANET":
+                if decision_log is not None:
+                    decision_log.append(("USE_PLANET", cons.get("key")))
+                raw_state = client.rpc("use", {"consumable": c_idx})
+                state = client.get_public_state(raw_state)
+                break
+
+    # Optimize Joker order before leaving the shop
+    jokers_final = state.get("jokers", {}).get("cards", [])
+    optimal_order = get_optimal_joker_order(jokers_final)
+    if optimal_order != list(range(len(jokers_final))) and len(jokers_final) > 1:
+        raw_state = client.rpc("rearrange", {"jokers": optimal_order})
+
+    if decision_log is not None:
+        decision_log.append(("SHOP", "next_round"))
+    return client.rpc("next_round")
+
+
+def handle_booster_pack(
+    client: BalatroClient,
+    state: dict,
+    weights: dict,
+    decision_log: list | None = None,
+) -> dict:
+    """
+    Select the best card from an opened booster pack (SMODS_BOOSTER_OPENED),
+    providing target hand indices if the chosen Tarot/Spectral card requires them.
+    """
+    pack_cards = state.get("pack", {}).get("cards", [])
+    if not pack_cards:
+        return client.rpc("pack", {"skip": True})
+
+    ante_num = state.get("ante_num", 1)
+    jokers = state.get("jokers", {}).get("cards", [])
+    joker_limit = state.get("jokers", {}).get("limit", 5)
+    hand_cards = state.get("hand", {}).get("cards", [])
+
+    best_idx = 0
+    best_score = -1.0
+
+    for i, card in enumerate(pack_cards):
+        c_set = card.get("set", "")
+        c_key = card.get("key", "")
+        if c_set == "JOKER" and len(jokers) >= joker_limit and card.get("modifier", {}).get("edition") != "NEGATIVE":
+            continue
+        if c_key in TAROT_TARGET_COUNTS and len(hand_cards) < TAROT_TARGET_COUNTS[c_key]:
+            continue
+        sc = score_shop_card(card, weights, ante_num)
+        if sc > best_score:
+            best_score = sc
+            best_idx = i
+
+    chosen = pack_cards[best_idx]
+    chosen_key = chosen.get("key", "")
+
+    if chosen.get("set") == "JOKER" and len(jokers) >= joker_limit and chosen.get("modifier", {}).get("edition") != "NEGATIVE":
+        if decision_log is not None:
+            decision_log.append(("PACK_SKIP",))
+        return client.rpc("pack", {"skip": True})
+
+    params: dict = {"card": best_idx}
+    if chosen_key in TAROT_TARGET_COUNTS:
+        needed = min(TAROT_TARGET_COUNTS[chosen_key], len(hand_cards))
+        # Target highest-ranked cards in hand (or lowest for Hanged Man)
+        ranked = sorted(
+            range(len(hand_cards)),
+            key=lambda idx: _card_rank(hand_cards[idx]),
+            reverse=(chosen_key != "c_hanged_man"),
+        )
+        params["targets"] = sorted(ranked[:needed])
+
+    if decision_log is not None:
+        decision_log.append(("PACK_PICK", chosen_key, params))
+    return client.rpc("pack", params)
