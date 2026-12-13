@@ -4,19 +4,17 @@ An Intro to AI project that plays real runs of **Balatro** (Ante 1 through the A
 
 ## Architecture & Algorithms
 
-* **Greedy Best-First Search (Playing Hands):** Evaluates all legal 1–5 card combinations in hand using a Joker- and modifier-aware local scoring simulator (`scoring.py`) to select the highest-scoring play.
-* **1-Ply Depth-Limited Search (Discarding):** Samples draws from the remaining unseen deck (`search.py`) to compare expected post-discard hand scores against playing immediately.
-* **Hill-Climbing (Shop & Build Optimization):** Evaluates single-step shop neighbors (buying cards/vouchers/packs, selling Jokers, rerolling, or leaving) using a build evaluation function (`heuristics.py`).
-* **Genetic Algorithm (Weight Tuning):** Evolves heuristic weights across live runs using blinds cleared and Ante 8 wins as fitness.
-
----
+* **Greedy Best-First Search (`search.py`):** Evaluates all legal 1–5 card combinations in hand using a Joker- and modifier-aware scoring simulator (`scoring.py`) to pick the highest-value play.
+* **1-Ply Depth-Limited Search (`search.py`):** Estimates expected post-discard hand improvements across Monte Carlo draws from the unseen remaining deck.
+* **Hill-Climbing (`search.py` & `heuristics.py`):** Greedily selects single-step shop actions (buy, sell, reroll, rearrange, or leave) that maximize build evaluation while preserving economy.
+* **Genetic Algorithm (`genetic.py`):** Evolves heuristic evaluation weights across real runs using blinds cleared and Ante 8 wins as fitness.
 
 ## Prerequisites & Installation
 
 Before running the bot, install the required modding and Python tools listed in the [BalatroBot Installation Guide](https://coder.github.io/balatrobot/latest/installation/):
 
 1. **Balatro (Steam):** A legitimate copy of Balatro installed on your system.
-2. **uv (Python Package & Environment Manager):** Install `uv` so you can run `balatrobot` and `bot.py` cleanly without manual virtual environment setup.
+2. **Python 3.11+ & `uv`:** Install [`uv`](https://docs.astral.sh/uv/) for dependency management so you can run `balatrobot` and the project scripts cleanly without manual virtual environment setup.
 3. **Lovely Injector:**
    * Download the latest Windows release of Lovely Injector (`lovely-x86_64-pc-windows-msvc.zip`).
    * Extract the DLL (`winmm.dll` in newer Lovely builds, or `version.dll` in older builds) directly into your Balatro installation directory alongside `Balatro.exe`.
@@ -25,31 +23,40 @@ Before running the bot, install the required modding and Python tools listed in 
    * Place both folders inside `%AppData%\Balatro\Mods\`.
    * *(Note: If using a newer Steamodded build with BalatroBot v1.5.2, ensure `G.GAME.viewed_back` is initialized before `:change_to(...)` in `Mods\balatrobot\src\lua\endpoints\start.lua`.)*
 
----
+## Launching the BalatroBot Server
 
-## Running the Bot
+Start the local BalatroBot JSON-RPC server in a dedicated terminal window before running any Python scripts.
 
-### 1. Start the BalatroBot Server
+* **Default Steam installation (`C:` drive with `version.dll`):**
+  ```powershell
+  uvx balatrobot serve --fast
+  ```
+* **Custom installation path (e.g., `D:` drive with `winmm.dll`):**
+  ```powershell
+  uvx balatrobot serve --fast --love-path "D:\SteamLibrary\steamapps\common\Balatro\Balatro.exe" --lovely-path "D:\SteamLibrary\steamapps\common\Balatro\winmm.dll"
+  ```
+  *(Omit `--fast` if you want to watch animations at normal game speed instead of 10x speed.)*
 
-If Balatro is installed in the default `C:\Program Files (x86)\Steam\steamapps\common\Balatro` path with `version.dll`, you can start the server with:
+Wait until the Balatro main menu finishes loading on screen (`Balatro running on port 12346`) before starting the bot.
 
-```powershell
-uvx balatrobot serve --fast
-```
+## Running & Benchmarking the Bot
 
-**Custom Drive / `winmm.dll` Setup:**  
-If Balatro is installed on another drive (e.g., `D:\SteamLibrary\...`) or your Lovely Injector build uses `winmm.dll` instead of `version.dll`, explicitly pass `--love-path` and `--lovely-path`:
+Open a second terminal in the project root (`myBalatroAI`) while the server is running:
 
-```powershell
-uvx balatrobot serve --fast --love-path "D:\SteamLibrary\steamapps\common\Balatro\Balatro.exe" --lovely-path "D:\SteamLibrary\steamapps\common\Balatro\winmm.dll"
-```
-
-*(Omit `--fast` if you want to watch the game play at normal speed instead of 10x speed.)*
-
-### 2. Run the AI Bot
-
-Once `Balatro running on port 12346` appears in your first terminal, open a second terminal inside the project directory and run:
-
+### 1. Single Run (`bot.py`)
+Runs one episode using `BASE_WEIGHTS` and prints the final outcome (`won`, `ante`, `blinds_cleared`):
 ```powershell
 uv run bot.py
 ```
+
+### 2. Multi-Run Benchmark (`benchmark.py`)
+Evaluates a weight configuration across multiple runs (`num_runs=5` by default) and tracks win rate (Ante 8 cleared), average ante reached, average blinds cleared, and average final score:
+```powershell
+uv run benchmark.py
+```
+
+* **Live Telemetry (`verbose` mode):** Set `verbose=True` in `evaluate_weights(...)` at the bottom of `benchmark.py` to print real-time blind targets, hand/discard choices, shop Hill-Climbing steps, and booster pack picks in the terminal.
+* **Saved Artifacts:** Each benchmark run writes three files into `results/`:
+  * `<label>_summary_<timestamp>.json` — Aggregate win rate, average ante, blinds cleared, score, and weights used.
+  * `<label>_runs_<timestamp>.csv` — Per-run metrics and episode duration.
+  * `<label>_decisions_<timestamp>.json` — Full sequence of actions taken per run.
