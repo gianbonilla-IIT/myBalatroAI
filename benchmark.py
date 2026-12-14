@@ -159,6 +159,14 @@ def run_single_episode(
 
             if used_consumable:
                 state = client.get_public_state(raw)
+                jokers_now = state.get("jokers", {}).get("cards", [])
+                opt_order = get_optimal_joker_order(jokers_now)
+                if len(jokers_now) > 1 and opt_order != list(range(len(jokers_now))):
+                    try:
+                        raw = client.rpc("rearrange", {"jokers": opt_order})
+                        state = client.get_public_state(raw)
+                    except Exception:
+                        pass
                 continue
 
             # Determine most-played poker hand for The Ox boss constraint

@@ -339,24 +339,6 @@ def choose_hand_or_discard(
     # If the best play clears the blind right now (or we have 0 discards left), play immediately
     if best_play_score >= chips_needed or discards_left <= 0 or len(remaining_deck) == 0:
         return "play", sorted(best_play_indices)
-    
-    # If out of discards, still have >= 2 hands left, and current best play is weak,
-    # play junk/off-suit cards as a "pseudo-discard" to protect a 4-card Flush/Straight/Full House draw
-    if discards_left <= 0 and hands_left >= 2 and best_play_score < chips_needed * 0.65 and len(remaining_deck) > 0:
-        # Check if holding 4 cards of the same suit
-        by_suit: dict[str, list[int]] = {}
-        for idx, c in enumerate(hand_cards):
-            s = c.get("value", {}).get("suit", "")
-            if s:
-                by_suit.setdefault(s, []).append(idx)
-        flush_draw = max(by_suit.values(), key=len, default=[])
-        if len(flush_draw) == 4:
-            keep = set(flush_draw)
-            junk = [i for i in all_indices if i not in keep or i in forced_indices]
-            if forced_indices and not forced_indices.issubset(set(junk)):
-                junk = sorted(list(forced_indices) + [i for i in junk if i not in forced_indices])
-            if 1 <= len(junk) <= 5:
-                return "play", sorted(junk[:5])
                 
     # 2. Draw-Aware 1-Ply Search over candidate discards (Flush / Full House / Straight / Lowest)
     best_play_set = set(best_play_indices)
