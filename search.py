@@ -1,7 +1,7 @@
 import itertools
 import random
 from client import BalatroClient
-from scoring import estimate_hand_score, _enhancement, _card_rank
+from scoring import estimate_hand_score, evaluate_poker_hand, _enhancement, _card_rank
 from heuristics import (
     evaluate_build,
     score_joker,
@@ -62,8 +62,13 @@ def _held_card_retention_penalty(held_cards: list[dict], played_cards: list[dict
             penalty += 15.0
     return penalty
 
-
-def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 15) -> tuple[str, list[int]]:
+def choose_hand_or_discard(
+    state: dict,
+    weights: dict,
+    mc_samples: int = 12,
+    played_hand_types: list[str] | None = None,
+    most_played_hand: str | None = None,
+) -> tuple[str, list[int]]:
     """
     Combine Greedy Best-First Search (for playing hands) with 1-ply Depth-Limited Search
     (for discarding) and return ("play" | "discard", sorted_card_indices).
@@ -73,6 +78,11 @@ def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 15) -> 
     if n_hand == 0:
         return "play", []
 
+    blind = state.get("blind", {})
+    blind_key = blind.get("key", "")
+    money = int(state.get("money", 0))
+    played_history = played_hand_types or []
+
     target_total = _get_target_score(state)
     current_chips = float(state.get("round", {}).get("chips", 0))
     chips_needed = max(1.0, target_total - current_chips)
@@ -81,50 +91,83 @@ def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 15) -> 
     discards_left = state.get("round", {}).get("discards_left", 0)
     remaining_deck = state.get("remaining_deck", [])
 
+    # Cerulean Bell: track forced-selected card indices
+    forced_indices = {i for i, c in enumerate(hand_cards) if c.get("forced")}
+
     # 1. Greedy Best-First Search over all 1..5 card plays
-    best_play_indices: list[int] = [0]
+    best_play_indices: list[int] = list(forced_indices) if forced_indices else [0]
     best_play_score = -1.0
     best_play_utility = -1e18
 
     all_indices = list(range(n_hand))
-    for k in range(1, min(5, n_hand) + 1):
+    valid_play_sizes = (
+        [5] if (blind_key == "bl_psychic" and n_hand >= 5) else list(range(1, min(5, n_hand) + 1))
+    )
+
+    for k in valid_play_sizes:
         for combo in itertools.combinations(all_indices, k):
             combo_set = set(combo)
+            if forced_indices and not forced_indices.issubset(combo_set):
+                continue
+
             played = [hand_cards[i] for i in combo]
             held = [hand_cards[i] for i in all_indices if i not in combo_set]
 
             raw_score = estimate_hand_score(played, held, state)
-            penalty = _held_card_retention_penalty(held, played, chips_needed, raw_score)
-            utility = raw_score - penalty
+            hand_type = evaluate_poker_hand(played)[0]
+            constrained_score = apply_boss_constraints(
+                blind=blind,
+                hand_cards=hand_cards,
+                play_indices=combo,
+                hand_type=hand_type,
+                raw_score=raw_score,
+                money=money,
+                played_hand_types=played_history,
+                most_played_hand=most_played_hand,
+            )
+            if constrained_score < 0:
+                continue
+
+            penalty = _held_card_retention_penalty(held, played, chips_needed, constrained_score)
+            utility = constrained_score - penalty
 
             if utility > best_play_utility:
                 best_play_utility = utility
-                best_play_score = raw_score
+                best_play_score = constrained_score
                 best_play_indices = list(combo)
+
+    # Fallback if every play was blocked (e.g., The Eye/Mouth with no valid hand type left)
+    if best_play_score < 0:
+        fallback_k = min(5, n_hand)
+        fallback = list(forced_indices) + [i for i in all_indices if i not in forced_indices]
+        best_play_indices = sorted(fallback[:fallback_k])
+        best_play_score = 0.0
 
     # If the best play clears the blind right now (or we have 0 discards left), play immediately
     if best_play_score >= chips_needed or discards_left <= 0 or len(remaining_deck) == 0:
-        return "play", best_play_indices
+        return "play", sorted(best_play_indices)
 
     # 2. 1-Ply Depth-Limited Search over candidate discards (1..5 cards)
-    # To keep search fast (~15-30ms), evaluate discarding subsets of non-held cards
-    # (never discard cards that are part of our current best hand unless best hand is weak High Card/Pair)
     best_play_set = set(best_play_indices)
-    discardable_indices = [i for i in all_indices if i not in best_play_set]
+    discardable_indices = [i for i in all_indices if i not in best_play_set or i in forced_indices]
     if len(discardable_indices) == 0 or best_play_score < chips_needed * 0.35:
-        # Allow discarding any card if our current best hand is far below target
         discardable_indices = all_indices
 
     best_discard_indices: list[int] | None = None
     best_discard_ev = best_play_score
 
-    # Pre-generate Monte Carlo draw samples of size up to 5 from remaining_deck
     max_draw = min(5, len(discardable_indices), len(remaining_deck))
+    if max_draw <= 0:
+        return "play", sorted(best_play_indices)
+
     drawn_pools = [random.sample(remaining_deck, max_draw) for _ in range(mc_samples)]
 
     for k in range(1, max_draw + 1):
-        # Cap candidate subsets at a given size to keep turn latency snappy
         combos = list(itertools.combinations(discardable_indices, k))
+        if forced_indices:
+            combos = [c for c in combos if forced_indices.issubset(set(c))]
+        if not combos:
+            continue
         if len(combos) > 12:
             combos = random.sample(combos, 12)
 
@@ -135,12 +178,10 @@ def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 15) -> 
             total_next_best = 0.0
             for pool in drawn_pools:
                 sim_hand = kept_cards + pool[:k]
-                # Evaluate best 5-card or full-subset play in the simulated post-discard hand
                 sim_best = 0.0
                 sim_n = len(sim_hand)
-                # Fast check: check 5-card combos (or max available) + best single/pair
                 check_sizes = [min(5, sim_n)] if sim_n >= 5 else [sim_n]
-                if sim_n > 2 and 2 not in check_sizes:
+                if blind_key != "bl_psychic" and sim_n > 2 and 2 not in check_sizes:
                     check_sizes.append(2)
                 for sz in check_sizes:
                     for p_idx in itertools.combinations(range(sim_n), sz):
@@ -148,13 +189,18 @@ def choose_hand_or_discard(state: dict, weights: dict, mc_samples: int = 15) -> 
                         p_cards = [sim_hand[idx] for idx in p_idx]
                         h_cards = [sim_hand[idx] for idx in range(sim_n) if idx not in p_set]
                         sc = estimate_hand_score(p_cards, h_cards, state)
+                        if blind_key in ("bl_eye", "bl_mouth"):
+                            ht = evaluate_poker_hand(p_cards)[0]
+                            if blind_key == "bl_eye" and ht in played_history:
+                                sc = 0.0
+                            elif blind_key == "bl_mouth" and played_history and ht != played_history[0]:
+                                sc = 0.0
                         if sc > sim_best:
                             sim_best = sc
                 total_next_best += sim_best
 
             expected_next_score = (total_next_best / mc_samples) * weights["w_discard_bias"]
 
-            # Only prefer discarding if expected next hand meaningfully improves our chance to clear
             if expected_next_score > best_discard_ev and (expected_next_score >= chips_needed or hands_left > 1):
                 best_discard_ev = expected_next_score
                 best_discard_indices = list(d_combo)
@@ -402,3 +448,48 @@ def handle_booster_pack(
     if decision_log is not None:
         decision_log.append(("PACK_PICK", chosen_key, params))
     return client.rpc("pack", params)
+
+def apply_boss_constraints(
+    blind: dict,
+    hand_cards: list[dict],
+    play_indices: tuple[int, ...],
+    hand_type: str,
+    raw_score: float,
+    money: int,
+    played_hand_types: list[str],
+    most_played_hand: str | None = None,
+) -> float:
+    """
+    Adjusts or invalidates a candidate play's score based on the active Boss Blind.
+    Returns -1.0 if the play is illegal/unscored under the Boss Blind rule.
+    """
+    blind_key = blind.get("key", "")
+
+    # 1. Cerulean Bell: forced card MUST be included in the played cards
+    for idx, card in enumerate(hand_cards):
+        if card.get("forced") and idx not in play_indices:
+            return -1.0
+
+    # 2. The Psychic: must play 5 cards (unless hand has fewer than 5 cards total)
+    if blind_key == "bl_psychic" and len(hand_cards) >= 5 and len(play_indices) != 5:
+        return -1.0
+
+    # 3. The Eye: no repeat hand types this round
+    if blind_key == "bl_eye" and hand_type in played_hand_types:
+        return -1.0
+
+    # 4. The Mouth: only 1 hand type allowed this round
+    if blind_key == "bl_mouth" and played_hand_types and hand_type != played_hand_types[0]:
+        return -1.0
+
+    adjusted = raw_score
+
+    # 5. The Tooth: lose $1 per card played (penalize slightly when score already clears blind)
+    if blind_key == "bl_tooth":
+        adjusted -= len(play_indices) * 15.0
+
+    # 6. The Ox: playing most-played hand resets money to $0
+    if blind_key == "bl_ox" and most_played_hand and hand_type == most_played_hand and money > 0:
+        adjusted -= money * 25.0
+
+    return adjusted
