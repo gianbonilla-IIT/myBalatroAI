@@ -230,11 +230,23 @@ def score_tag(tag_name: str, state: dict, weights: dict) -> float:
 
     return 0.0
 
+# Jokers that trigger during card scoring or held-in-hand phase (fire before independent Jokers)
+ON_SCORED_OR_HELD_JOKERS = {
+    "j_photograph", "j_triboulet", "j_bloodstone", "j_ancient", "j_idol",
+    "j_baron", "j_shoot_the_moon", "j_raised_fist",
+    "j_hanging_chad", "j_sock_and_buskin", "j_hack", "j_mime",
+    "j_dusk", "j_selzer",
+}
 
 def get_optimal_joker_order(jokers: list[dict]) -> list[int]:
     """
-    Return the permutation of indices [0..n-1] placing +Chips/+Mult jokers left of XMult jokers,
-    and placing j_blueprint immediately to the left of the highest-scoring XMult joker.
+    Order Jokers from left to right:
+      0: On-scored / held-in-hand / retrigger Jokers (Photograph, Baron, Hanging Chad, etc. — also feeds Brainstorm)
+      1: +Chips & economy/utility Jokers
+      2: Independent flat +Mult Jokers (must precede independent XMult)
+      3: Blueprint (placed immediately left of the strongest independent XMult Joker)
+      4: Independent XMult Jokers (Cavendish, Card Sharp, Duo, Constellation, etc.)
+      5: Brainstorm (placed rightmost so it copies slot 0)
     """
     n = len(jokers)
     if n <= 1:
@@ -243,15 +255,17 @@ def get_optimal_joker_order(jokers: list[dict]) -> list[int]:
     def priority(idx: int) -> int:
         key = jokers[idx].get("key", "")
         if key == "j_brainstorm":
-            return 4  # Keep away from slot 0 so slot 0 can be copied
-        if key in CHIP_JOKERS or key in ECON_UTIL_JOKERS:
+            return 5
+        if key in ON_SCORED_OR_HELD_JOKERS:
             return 0
-        if key in FLAT_MULT_JOKERS:
+        if key in CHIP_JOKERS or key in ECON_UTIL_JOKERS:
             return 1
+        if key in FLAT_MULT_JOKERS:
+            return 2
         if key == "j_blueprint":
-            return 2  # Placed right before XMult jokers
-        if key in XMULT_JOKERS:
             return 3
-        return 1
+        if key in XMULT_JOKERS:
+            return 4
+        return 2
 
     return sorted(range(n), key=priority)
