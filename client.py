@@ -3,7 +3,7 @@ import requests
 
 
 class BalatroClient:
-    def __init__(self, url: str = "http://127.0.0.1:12346", timeout: float = 25.0):
+    def __init__(self, url: str = "http://127.0.0.1:12346", timeout: float = 10.0):
         self.url = url
         self.timeout = timeout
         self._req_id = 0
