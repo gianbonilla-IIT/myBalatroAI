@@ -26,6 +26,47 @@ FALLBACK_HAND_STATS = {
     "Flush Five": (160, 16),
 }
 
+_SUIT_NAME_TO_CODE = {
+    "H": "H", "HEARTS": "H",
+    "D": "D", "DIAMONDS": "D",
+    "C": "C", "CLUBS": "C",
+    "S": "S", "SPADES": "S",
+}
+
+
+def normalize_suit(raw_suit: str | None) -> str:
+    if not raw_suit:
+        return ""
+    return _SUIT_NAME_TO_CODE.get(str(raw_suit).strip().upper(), "")
+
+
+def normalize_rank(raw_rank: str | int | None) -> str:
+    if raw_rank is None:
+        return ""
+    s = str(raw_rank).strip().upper()
+    mapping = {
+        "ACE": "A", "A": "A",
+        "KING": "K", "K": "K",
+        "QUEEN": "Q", "Q": "Q",
+        "JACK": "J", "J": "J",
+        "10": "T", "T": "T",
+    }
+    return mapping.get(s, s)
+
+
+def get_joker_ability_field(joker: dict, *keys, default=None):
+    """Safely inspect joker['ability'] and joker['ability']['extra'] for dynamic targets/stacks."""
+    ab = joker.get("ability")
+    if not isinstance(ab, dict):
+        return default
+    extra = ab.get("extra") if isinstance(ab.get("extra"), dict) else {}
+    for k in keys:
+        if k in ab and ab[k] is not None:
+            return ab[k]
+        if k in extra and extra[k] is not None:
+            return extra[k]
+    return default
+
 
 def _card_rank(card: dict) -> str:
     return card.get("value", {}).get("rank", "")
@@ -120,7 +161,6 @@ def _check_straight(non_stone_cards: list[dict], joker_keys: set[str]) -> list[d
             if 1 <= diff <= max_gap:
                 chain.append(distinct_vals[next_idx])
                 if len(chain) == needed:
-                    # Pick one card per rank in the straight
                     used_ids = set()
                     straight_cards = []
                     for v in chain:
@@ -238,9 +278,57 @@ def _resolve_joker_sequence(jokers: list[dict]) -> list[dict]:
     return effective
 
 
+def _get_joker_tier(joker: dict) -> str:
+    """Read rarity/tier from BalatroBot joker payload (Common/Uncommon/Rare/Legendary or 1..4)."""
+    for field in ("rarity", "tier"):
+        val = joker.get(field)
+        if val is not None:
+            return str(val).strip().upper()
+    ab = joker.get("ability")
+    if isinstance(ab, dict):
+        for field in ("rarity", "tier"):
+            val = ab.get(field)
+            if val is not None:
+                return str(val).strip().upper()
+    return ""
+
+
+def _read_live_mult(joker: dict, fallback: float = 0.0) -> float:
+    val = get_joker_ability_field(joker, "mult", "t_mult")
+    if val is None:
+        return fallback
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _read_live_chips(joker: dict, fallback: float = 0.0) -> float:
+    val = get_joker_ability_field(joker, "t_chips", "chips")
+    if val is None:
+        return fallback
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _read_live_xmult(joker: dict, fallback: float = 1.0) -> float:
+    val = get_joker_ability_field(joker, "x_mult", "Xmult", "xmult")
+    if val is None:
+        return fallback
+    try:
+        v = float(val)
+        return v if v > 0 else fallback
+    except (TypeError, ValueError):
+        return fallback
+
+
 def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state: dict) -> float:
     """
-    Estimate total chips earned by playing `played_cards` while holding `held_cards`.
+    Estimate total chips earned by playing `played_cards` while holding `held_cards`,
+    covering static Jokers, dynamic `ability` targets (Ancient Joker, Idol, Castle),
+    and live accumulated scaling stats.
     """
     if not played_cards:
         return 0.0
@@ -271,6 +359,21 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
     discards_left = state.get("round", {}).get("discards_left", 0)
     is_final_hand = hands_left <= 1
 
+    # Extract dynamic target suits/ranks from owned Jokers (Ancient Joker, The Idol)
+    ancient_suits: list[str] = []
+    idol_targets: list[tuple[str, str]] = []
+    for j in active_jokers:
+        jk = j.get("key", "")
+        if jk == "j_ancient":
+            s = normalize_suit(get_joker_ability_field(j, "suit"))
+            if s:
+                ancient_suits.append(s)
+        elif jk == "j_idol":
+            s = normalize_suit(get_joker_ability_field(j, "suit"))
+            r = normalize_rank(get_joker_ability_field(j, "rank"))
+            if s and r:
+                idol_targets.append((r, s))
+
     # 2. Score each played scoring card (left-to-right, with retriggers)
     first_face_scored = False
     for card_pos, card in enumerate(scoring_cards):
@@ -293,22 +396,28 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
         rank = _card_rank(card)
         enh = _enhancement(card)
         ed = _edition(card)
+        vampire_strips_enh = joker_counts["j_vampire"] > 0
+
+        # Permanent per-card bonus chips (e.g. from Hiker)
+        perm_bonus = float(_card_value(card).get("bonus", 0) or _modifier(card).get("bonus", 0) or 0)
 
         for _ in range(triggers):
             if _is_stone(card):
-                chips += 50.0
+                chips += 50.0 + perm_bonus
             else:
-                chips += float(BASE_CHIP_VALUES.get(rank, 0))
+                chips += float(BASE_CHIP_VALUES.get(rank, 0)) + perm_bonus
 
-            if enh == "BONUS":
-                chips += 30.0
-            elif enh == "MULT":
-                mult += 4.0
-            elif enh == "GLASS":
-                mult *= 2.0
-            elif enh == "LUCKY":
-                # Expected value: 1/5 chance of +20 Mult = +4.0 Mult average
-                mult += 4.0
+            # Vampire strips card enhancements before scoring
+            if not vampire_strips_enh:
+                if enh == "BONUS":
+                    chips += 30.0
+                elif enh == "MULT":
+                    mult += 4.0
+                elif enh == "GLASS":
+                    mult *= 2.0
+                elif enh == "LUCKY":
+                    # Expected value: 1/5 chance of +20 Mult = +4.0 Mult average
+                    mult += 4.0
 
             if ed == "FOIL":
                 chips += 50.0
@@ -333,6 +442,14 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
                     mult += 3.0 * joker_counts["j_gluttenous_joker"]
                     mult += 7.0 * joker_counts["j_onyx_agate"]
 
+                # Dynamic per-round target Jokers (Ancient Joker & The Idol)
+                for a_suit in ancient_suits:
+                    if _card_matches_suit(card, a_suit, joker_keys):
+                        mult *= 1.5
+                for i_rank, i_suit in idol_targets:
+                    if rank == i_rank and _card_matches_suit(card, i_suit, joker_keys):
+                        mult *= 2.0
+
                 if rank in ("A", "2", "3", "5", "8"):
                     mult += 8.0 * joker_counts["j_fibonacci"]
                 if rank in ("2", "4", "6", "8", "T"):
@@ -353,6 +470,10 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
                     if not first_face_scored and joker_counts["j_photograph"]:
                         mult *= (2.0 ** joker_counts["j_photograph"])
                         first_face_scored = True
+
+                # Hiker grants +5 permanent chips to every scored card
+                if joker_counts["j_hiker"]:
+                    chips += 5.0 * joker_counts["j_hiker"]
 
     # 3. Held-in-hand effects
     mime_mult = 1 + joker_counts["j_mime"]
@@ -377,7 +498,7 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
         rf_val = 11 if lowest_held_rank == 14 else min(lowest_held_rank, 10)
         mult += (2.0 * rf_val) * mime_mult * joker_counts["j_raised_fist"]
 
-    # 4. Independent Jokers (left-to-right)
+    # 4. Independent & Scaling Jokers (left-to-right)
     non_stone_scoring = [c for c in scoring_cards if not _is_stone(c)]
     rank_counts = Counter(_card_rank(c) for c in non_stone_scoring)
     has_pair = any(v >= 2 for v in rank_counts.values())
@@ -388,9 +509,33 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
     has_flush = hand_name in ("Flush", "Straight Flush", "Flush House", "Flush Five")
 
     deck_cards = state.get("remaining_deck", [])
-    full_deck_size = len(deck_cards) + len(played_cards) + len(held_cards)
+    all_deck_cards = deck_cards + played_cards + held_cards
+    full_deck_size = len(all_deck_cards)
     money = state.get("money", 0)
     joker_limit = state.get("jokers", {}).get("limit", 5)
+
+    # Deck-wide counters for Steel Joker, Stone Joker, and Driver's License
+    steel_count = sum(1 for c in all_deck_cards if _enhancement(c) == "STEEL")
+    stone_count = sum(1 for c in all_deck_cards if _enhancement(c) == "STONE")
+    enhanced_count = sum(1 for c in all_deck_cards if _enhancement(c) is not None)
+
+    # Uncommon Jokers count for Baseball Card
+    uncommon_jokers = sum(
+        1 for other in jokers
+        if not _is_debuffed(other) and _get_joker_tier(other) in ("UNCOMMON", "2")
+    )
+
+    # Most-played hand name for Obelisk reset awareness
+    most_played_hand = None
+    max_played = 0
+    for h_name, h_stats in hands_info.items():
+        cnt = int(h_stats.get("played", 0))
+        if cnt > max_played:
+            max_played = cnt
+            most_played_hand = h_name
+
+    # Played cards analysis for scaling previews (Ride the Bus, Green Joker, Spare Trousers, etc.)
+    has_scored_face = any(_is_face(c, joker_keys) and not _is_debuffed(c) for c in scoring_cards)
 
     for j in active_jokers:
         key = j["key"]
@@ -401,6 +546,7 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
         elif ed == "HOLO":
             mult += 10.0
 
+        # --- Static Flat +Mult Jokers ---
         if key == "j_joker":
             mult += 4.0
         elif key == "j_jolly" and has_pair:
@@ -413,6 +559,49 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
             mult += 12.0
         elif key == "j_droll" and has_flush:
             mult += 10.0
+        elif key == "j_half" and len(played_cards) <= 3:
+            mult += 20.0
+        elif key == "j_mystic_summit" and discards_left == 0:
+            mult += 15.0
+        elif key == "j_misprint":
+            mult += 11.5  # Expected value of 0..23
+        elif key == "j_abstract":
+            mult += 3.0 * len(jokers)
+        elif key == "j_gros_michel":
+            mult += 15.0
+        elif key == "j_supernova":
+            # Supernova adds times poker hand has been played (including current hand)
+            mult += float(hands_info.get(hand_name, {}).get("played", 0)) + 1.0
+        elif key == "j_erosion" and full_deck_size < 52:
+            mult += 4.0 * (52 - full_deck_size)
+        elif key == "j_popcorn":
+            mult += _read_live_mult(j, fallback=16.0)
+        elif key == "j_swashbuckler":
+            sell_sum = sum(other.get("cost", {}).get("sell", 0) for other in jokers if other["id"] != j["id"])
+            mult += float(sell_sum)
+        elif key == "j_bootstraps":
+            mult += 2.0 * (max(0, money) // 5)
+
+        # --- Scaling +Mult Jokers (read live ability['mult'] + current hand increment) ---
+        elif key in ("j_trousers", "j_spare_trousers"):
+            cur = _read_live_mult(j, fallback=0.0)
+            if has_two_pair:
+                cur += 2.0
+            mult += cur
+        elif key == "j_ride_the_bus":
+            cur = _read_live_mult(j, fallback=0.0)
+            if has_scored_face:
+                cur = 0.0  # Resets to 0 when a face card scores!
+            else:
+                cur += 1.0
+            mult += cur
+        elif key == "j_green_joker":
+            cur = _read_live_mult(j, fallback=0.0) + 1.0
+            mult += cur
+        elif key in ("j_red_card", "j_ceremonial", "j_flash", "j_fortune_teller"):
+            mult += _read_live_mult(j, fallback=0.0)
+
+        # --- Static & Scaling +Chips Jokers ---
         elif key == "j_sly" and has_pair:
             chips += 50.0
         elif key == "j_wily" and has_three:
@@ -423,45 +612,49 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
             chips += 100.0
         elif key == "j_crafty" and has_flush:
             chips += 80.0
-        elif key == "j_half" and len(played_cards) <= 3:
-            mult += 20.0
+        elif key == "j_banner":
+            chips += 30.0 * discards_left
+        elif key == "j_ice_cream":
+            chips += _read_live_chips(j, fallback=80.0)
+        elif key == "j_blue_joker":
+            chips += 2.0 * len(deck_cards)
+        elif key == "j_bull":
+            chips += 2.0 * max(0, money)
+        elif key == "j_stuntman":
+            chips += 250.0
+        elif key == "j_stone":
+            chips += 25.0 * stone_count
+        elif key == "j_runner":
+            cur_c = _read_live_chips(j, fallback=0.0)
+            if has_straight:
+                cur_c += 15.0
+            chips += cur_c
+        elif key == "j_square":
+            cur_c = _read_live_chips(j, fallback=0.0)
+            if len(played_cards) == 4:
+                cur_c += 4.0
+            chips += cur_c
+        elif key == "j_wee":
+            cur_c = _read_live_chips(j, fallback=0.0)
+            twos_scored = sum(1 for c in scoring_cards if not _is_stone(c) and not _is_debuffed(c) and _card_rank(c) == "2")
+            cur_c += 8.0 * twos_scored
+            chips += cur_c
+        elif key == "j_castle":
+            chips += _read_live_chips(j, fallback=0.0)
+
+        # --- Independent & Scaling XMult Jokers ---
         elif key == "j_stencil":
             empty_slots = max(0, joker_limit - len(jokers)) + joker_counts["j_stencil"]
             mult *= max(1.0, float(empty_slots))
-        elif key == "j_banner":
-            chips += 30.0 * discards_left
-        elif key == "j_mystic_summit" and discards_left == 0:
-            mult += 15.0
-        elif key == "j_misprint":
-            mult += 11.5  # Expected value of 0..23
-        elif key == "j_abstract":
-            mult += 3.0 * len(jokers)
-        elif key == "j_gros_michel":
-            mult += 15.0
-        elif key == "j_supernova":
-            mult += float(hands_info.get(hand_name, {}).get("played", 0))
         elif key == "j_blackboard":
             if all(_card_matches_suit(c, "S", joker_keys) or _card_matches_suit(c, "C", joker_keys) for c in held_cards):
                 mult *= 3.0
-        elif key == "j_ice_cream":
-            chips += 80.0
-        elif key == "j_blue_joker":
-            chips += 2.0 * len(deck_cards)
         elif key == "j_cavendish":
             mult *= 3.0
         elif key == "j_card_sharp" and hands_info.get(hand_name, {}).get("played_this_round", 0) >= 1:
             mult *= 3.0
-        elif key == "j_erosion" and full_deck_size < 52:
-            mult += 4.0 * (52 - full_deck_size)
-        elif key == "j_bull":
-            chips += 2.0 * max(0, money)
-        elif key == "j_popcorn":
-            mult += 16.0
         elif key == "j_acrobat" and is_final_hand:
             mult *= 3.0
-        elif key == "j_swashbuckler":
-            sell_sum = sum(other.get("cost", {}).get("sell", 0) for other in jokers if other["id"] != j["id"])
-            mult += float(sell_sum)
         elif key == "j_flower_pot":
             suits_present = {
                 s for s in ("H", "D", "C", "S")
@@ -487,10 +680,52 @@ def estimate_hand_score(played_cards: list[dict], held_cards: list[dict], state:
             mult *= 3.0
         elif key == "j_tribe" and has_flush:
             mult *= 2.0
-        elif key == "j_stuntman":
-            chips += 250.0
-        elif key == "j_bootstraps":
-            mult += 2.0 * (max(0, money) // 5)
+        elif key == "j_steel_joker":
+            xm = _read_live_xmult(j, fallback=1.0 + 0.2 * steel_count)
+            mult *= max(1.0, xm)
+        elif key == "j_drivers_license":
+            xm = _read_live_xmult(j, fallback=3.0 if enhanced_count >= 16 else 1.0)
+            if enhanced_count >= 16 and xm <= 1.0:
+                xm = 3.0
+            mult *= max(1.0, xm)
+        elif key == "j_baseball":
+            if uncommon_jokers > 0:
+                mult *= (1.5 ** uncommon_jokers)
+        elif key == "j_loyalty_card":
+            rem = get_joker_ability_field(j, "loyalty_remaining", "remaining")
+            if rem is not None and int(rem) == 0:
+                mult *= 4.0
+            else:
+                xm = _read_live_xmult(j, fallback=1.0)
+                if xm > 1.0:
+                    mult *= xm
+        elif key == "j_obelisk":
+            xm = _read_live_xmult(j, fallback=1.0)
+            if most_played_hand and hand_name == most_played_hand and max_played > 0:
+                xm = 1.0  # Playing most-played hand resets Obelisk!
+            else:
+                xm += 0.2
+            mult *= max(1.0, xm)
+        elif key in (
+            "j_constellation", "j_hologram", "j_vampire", "j_madness",
+            "j_lucky_cat", "j_ramen", "j_campfire", "j_throwback",
+            "j_glass", "j_hit_the_road", "j_caino", "j_yorick",
+        ):
+            xm = _read_live_xmult(j, fallback=1.0)
+            if key == "j_vampire":
+                scored_enh = sum(
+                    1 for c in scoring_cards
+                    if not _is_debuffed(c) and _enhancement(c) is not None
+                )
+                xm += 0.1 * scored_enh
+            elif key == "j_glass":
+                scored_glass = sum(
+                    1 for c in scoring_cards
+                    if not _is_debuffed(c) and _enhancement(c) == "GLASS"
+                )
+                # 1 in 4 chance per Glass card to break (+0.75 XMult)
+                xm += 0.75 * 0.25 * scored_glass
+            mult *= max(1.0, xm)
 
         if ed == "POLYCHROME":
             mult *= 1.5

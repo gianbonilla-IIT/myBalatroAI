@@ -6,11 +6,24 @@ from scoring import (
     RANK_ORDER,
     estimate_hand_score,
     evaluate_poker_hand,
-    _enhancement,
+    get_joker_ability_field,
+    normalize_rank,
+    normalize_suit,
     _card_rank,
+    _card_suit,
+    _card_matches_suit,
+    _edition,
+    _enhancement,
+    _is_debuffed,
+    _is_face,
+    _is_stone,
+    _read_live_mult,
+    _read_live_xmult,
+    _seal,
 )
 
 from heuristics import (
+    BASE_WEIGHTS,
     SUIT_TAROT_MAP,
     evaluate_build,
     score_joker,
@@ -74,22 +87,220 @@ def _is_card_forced(card: dict) -> bool:
     return bool(st.get("forced")) if isinstance(st, dict) else False
 
 
-def _held_card_retention_penalty(
-    held_cards: list[dict],
+def _is_first_hand_of_round(state: dict, played_history: list[str]) -> bool:
+    if played_history:
+        return False
+    rnd = state.get("round", {})
+    hands_played = rnd.get("hands_played")
+    if hands_played is not None:
+        return int(hands_played) == 0
+    return True
+
+
+def _is_first_discard_of_round(state: dict) -> bool:
+    rnd = state.get("round", {})
+    discards_used = rnd.get("discards_used")
+    if discards_used is not None:
+        return int(discards_used) == 0
+    return True
+
+
+def _card_copy_priority(card: dict, joker_keys: set[str]) -> float:
+    """Estimate strategic value of duplicating a single card (for DNA / Death / Cryptid)."""
+    val = float(RANK_ORDER.get(_card_rank(card), 0))
+    enh = _enhancement(card)
+    ed = _edition(card)
+    seal = _seal(card)
+    if ed == "POLYCHROME":
+        val += 25.0
+    elif ed == "HOLO":
+        val += 12.0
+    elif ed == "FOIL":
+        val += 8.0
+    if seal == "RED":
+        val += 15.0
+    elif seal in ("BLUE", "PURPLE"):
+        val += 10.0
+    if enh in ("GLASS", "STEEL"):
+        val += 14.0
+    elif enh in ("LUCKY", "MULT", "GOLD"):
+        val += 6.0
+    if "j_baron" in joker_keys and _card_rank(card) == "K":
+        val += 14.0
+    if "j_wee" in joker_keys and _card_rank(card) == "2":
+        val += 12.0
+    return val
+
+
+def _play_behavioral_adjustment(
     played_cards: list[dict],
+    held_cards: list[dict],
+    hand_type: str,
+    scoring_cards: list[dict],
+    state: dict,
+    jokers: list[dict],
+    joker_keys: set[str],
     target_remaining: float,
     expected_score: float,
+    played_history: list[str],
+    most_played_hand: str | None,
 ) -> float:
     """
-    Conservation adjustment:
-    - Penalize spending Steel/Gold cards if we aren't clearing the blind yet.
+    Behavioral utility adjustments for Joker mechanics that affect money,
+    permanent scaling, deck duplication, or stack resets rather than immediate chips.
     """
-    penalty = 0.0
-    for c in played_cards:
-        enh = _enhancement(c)
-        if enh in ("STEEL", "GOLD") and expected_score < target_remaining:
-            penalty += 15.0
-    return penalty
+    adj = 0.0
+    money = int(state.get("money", 0))
+    hands_left = int(state.get("round", {}).get("hands_left", 1))
+    is_first_hand = _is_first_hand_of_round(state, played_history)
+    not_clearing_yet = expected_score < target_remaining
+
+    # 1. Held-in-hand retention (Steel, Gold, Baron Kings, Shoot the Moon Queens, Reserved Parking faces)
+    if not_clearing_yet and hands_left > 1:
+        for c in played_cards:
+            enh = _enhancement(c)
+            if enh in ("STEEL", "GOLD"):
+                adj -= 15.0
+            if "j_baron" in joker_keys and _card_rank(c) == "K":
+                adj -= 18.0
+            if "j_shoot_the_moon" in joker_keys and _card_rank(c) == "Q":
+                adj -= 12.0
+            if "j_reserved_parking" in joker_keys and _is_face(c, joker_keys):
+                adj -= 6.0
+
+    # 2. Held-in-hand Reserved Parking value (+$1 per 2 face cards held)
+    if "j_reserved_parking" in joker_keys:
+        held_faces = sum(1 for c in held_cards if not _is_debuffed(c) and _is_face(c, joker_keys))
+        adj += 5.0 * held_faces
+
+    # 3. Economy triggers on played/scoring cards (Rough Gem, Business Card, Golden Ticket, Midas Mask)
+    econ_scale = 0.4 if ("j_vagabond" in joker_keys and money <= 4) else 1.0
+    for c in scoring_cards:
+        if _is_debuffed(c):
+            continue
+        if "j_rough_gem" in joker_keys and _card_matches_suit(c, "D", joker_keys):
+            adj += 8.0 * econ_scale
+        if "j_business" in joker_keys and _is_face(c, joker_keys):
+            prob = 1.0 if "j_oops" in joker_keys else 0.5
+            adj += 14.0 * prob * econ_scale
+        if "j_ticket" in joker_keys and _enhancement(c) == "GOLD":
+            adj += 28.0 * econ_scale
+        if "j_midas_mask" in joker_keys and _is_face(c, joker_keys) and _enhancement(c) != "GOLD":
+            adj += 10.0
+
+    # 4. To Do List: +$4 when playing the target poker hand
+    if "j_todo_list" in joker_keys:
+        for j in jokers:
+            if j.get("key") == "j_todo_list" and not _is_debuffed(j):
+                target_hand = str(get_joker_ability_field(j, "to_do_hand", "poker_hand", default=""))
+                if target_hand and target_hand.lower() == hand_type.lower():
+                    adj += 28.0 * econ_scale
+
+    # 5. DNA: First hand of round with 1 card played adds a permanent copy to deck
+    if "j_dna" in joker_keys and is_first_hand and len(played_cards) == 1:
+        copy_val = _card_copy_priority(played_cards[0], joker_keys)
+        if copy_val >= 14.0 and (hands_left >= 2 or expected_score >= target_remaining):
+            adj += copy_val * 2.5
+
+    # 6. Protect stacked scaling Jokers from catastrophic resets
+    # Ride the Bus resets to +0 Mult if ANY face card scores
+    if "j_ride_the_bus" in joker_keys:
+        has_scored_face = any(_is_face(c, joker_keys) and not _is_debuffed(c) for c in scoring_cards)
+        if has_scored_face:
+            for j in jokers:
+                if j.get("key") == "j_ride_the_bus" and not _is_debuffed(j):
+                    bus_mult = _read_live_mult(j, fallback=0.0)
+                    if bus_mult >= 4.0 and expected_score < target_remaining * 1.15:
+                        adj -= bus_mult * 25.0
+
+    # Obelisk resets to X1.0 if playing the most-played poker hand
+    if "j_obelisk" in joker_keys and most_played_hand and hand_type == most_played_hand:
+        for j in jokers:
+            if j.get("key") == "j_obelisk" and not _is_debuffed(j):
+                ob_xm = _read_live_xmult(j, fallback=1.0)
+                if ob_xm >= 1.4 and expected_score < target_remaining * 1.15:
+                    adj -= (ob_xm - 1.0) * 180.0
+
+    # Green Joker / Hiker permanent scaling tie-breakers
+    if "j_green_joker" in joker_keys:
+        adj += 4.0
+    if "j_hiker" in joker_keys:
+        adj += 2.5 * len(scoring_cards)
+
+    return adj
+
+
+def _discard_behavioral_bonus(
+    discarded_cards: list[dict],
+    state: dict,
+    jokers: list[dict],
+    joker_keys: set[str],
+    preferred_hand: str,
+) -> float:
+    """
+    Extra EV bonus for discards that trigger discard-activated Jokers:
+      - Burnt Joker (first discard upgrades poker hand level)
+      - Trading Card (first discard of 1 card destroys it & earns $3)
+      - Mail-In Rebate ($5 per matching rank discarded)
+      - Castle (+3 Chips per matching suit discarded)
+      - Hit the Road (+0.5 XMult per Jack discarded this round)
+      - Faceless Joker ($5 if 3+ face cards discarded together)
+    """
+    bonus = 0.0
+    is_first_discard = _is_first_discard_of_round(state)
+    money = int(state.get("money", 0))
+    econ_scale = 0.4 if ("j_vagabond" in joker_keys and money <= 4) else 1.0
+
+    # 1. Burnt Joker: first discard upgrades the discarded poker hand's level
+    if "j_burnt" in joker_keys and is_first_discard and discarded_cards:
+        disc_hand = evaluate_poker_hand(discarded_cards, joker_keys)[0]
+        if disc_hand == preferred_hand:
+            bonus += 65.0
+        elif disc_hand in ("Flush", "Full House", "Straight", "Two Pair", "Pair", "Three of a Kind"):
+            bonus += 30.0
+
+    # 2. Trading Card: first discard of exactly 1 card destroys it and gives $3
+    if "j_trading" in joker_keys and is_first_discard and len(discarded_cards) == 1:
+        c = discarded_cards[0]
+        # Reward thinning unenhanced low cards
+        if _enhancement(c) is None and _edition(c) is None and _seal(c) is None:
+            rank_v = RANK_ORDER.get(_card_rank(c), 7)
+            if rank_v <= 9:
+                bonus += 45.0 * econ_scale
+
+    # 3. Faceless Joker: earn $5 if 3 or more face cards are discarded at once
+    if "j_faceless" in joker_keys:
+        face_disc = sum(1 for c in discarded_cards if not _is_debuffed(c) and _is_face(c, joker_keys))
+        if face_disc >= 3:
+            bonus += 40.0 * econ_scale
+
+    # 4. Hit the Road: +0.5 XMult per Jack discarded this round
+    if "j_hit_the_road" in joker_keys:
+        jacks_disc = sum(1 for c in discarded_cards if not _is_stone(c) and _card_rank(c) == "J")
+        if jacks_disc > 0:
+            bonus += 35.0 * jacks_disc
+
+    # 5. Mail-In Rebate ($5 per target rank) & Castle (+3 Chips per target suit)
+    for j in jokers:
+        if _is_debuffed(j):
+            continue
+        jk = j.get("key", "")
+        if jk == "j_mail":
+            target_r = normalize_rank(get_joker_ability_field(j, "rank"))
+            if target_r:
+                hits = sum(1 for c in discarded_cards if not _is_stone(c) and _card_rank(c) == target_r)
+                bonus += 35.0 * hits * econ_scale
+        elif jk == "j_castle":
+            target_s = normalize_suit(get_joker_ability_field(j, "suit"))
+            if target_s:
+                hits = sum(1 for c in discarded_cards if _card_matches_suit(c, target_s, joker_keys))
+                bonus += 18.0 * hits
+
+    # 6. Green Joker loses -1 Mult per discard (slight penalty unless stacked high)
+    if "j_green_joker" in joker_keys:
+        bonus -= 8.0
+
+    return bonus
 
 
 def apply_boss_constraints(
@@ -142,35 +353,89 @@ def apply_boss_constraints(
 
     return adjusted
 
+
 def _generate_smart_discard_combos(
     hand_cards: list[dict],
     discardable_indices: list[int],
     forced_indices: set[int],
     max_draw: int,
     preferred_hand: str,
+    state: dict | None = None,
+    jokers: list[dict] | None = None,
+    joker_keys: set[str] | None = None,
 ) -> list[tuple[int, ...]]:
     """
     Build a deterministic, draw-aware list of candidate discard combinations
-    so flush draws, full house draws, and straight draws are never lost to random sampling.
+    so flush draws, full house draws, straight draws, and Joker-specific discards
+    (Burnt Joker, Trading Card, Mail-In Rebate, Castle, Hit the Road, Faceless)
+    are always evaluated.
     """
     candidates: list[tuple[int, ...]] = []
     seen: set[tuple[int, ...]] = set()
     discardable_set = set(discardable_indices)
+    j_list = jokers or []
+    j_keys = joker_keys or set()
+
+    def _add_discard_set(to_disc: set[int]) -> None:
+        final_d = tuple(sorted(to_disc | forced_indices))
+        if 1 <= len(final_d) <= max_draw and set(final_d).issubset(discardable_set):
+            if final_d not in seen:
+                seen.add(final_d)
+                candidates.append(final_d)
 
     def _add_keep_set(keep_indices: set[int]) -> None:
-        to_discard = tuple(sorted(
+        to_discard = {
             i for i in discardable_indices
             if i not in keep_indices or i in forced_indices
-        ))
-        if 1 <= len(to_discard) <= max_draw and forced_indices.issubset(set(to_discard)):
-            if to_discard not in seen:
-                seen.add(to_discard)
-                candidates.append(to_discard)
+        }
+        _add_discard_set(to_discard)
+
+    # 0. Joker-specific high-value discard candidates
+    if state is not None:
+        # Burnt Joker: on first discard, try discarding an actual made preferred hand (e.g. Pair / Two Pair / Flush)
+        if "j_burnt" in j_keys and _is_first_discard_of_round(state):
+            for k in range(1, max_draw + 1):
+                for combo in itertools.combinations(discardable_indices, k):
+                    d_cards = [hand_cards[i] for i in combo]
+                    if evaluate_poker_hand(d_cards, j_keys)[0] == preferred_hand:
+                        _add_discard_set(set(combo))
+                        break
+
+        # Trading Card: on first discard, test single-card discards of lowest unenhanced cards
+        if "j_trading" in j_keys and _is_first_discard_of_round(state):
+            for idx in sorted(discardable_indices, key=lambda i: RANK_ORDER.get(_card_rank(hand_cards[i]), 0))[:3]:
+                _add_discard_set({idx})
+
+        # Mail-In Rebate / Castle / Hit the Road / Faceless Joker targets
+        for j in j_list:
+            if _is_debuffed(j):
+                continue
+            jk = j.get("key", "")
+            if jk == "j_mail":
+                tr = normalize_rank(get_joker_ability_field(j, "rank"))
+                if tr:
+                    hits = [i for i in discardable_indices if _card_rank(hand_cards[i]) == tr]
+                    if hits:
+                        _add_discard_set(set(hits[:max_draw]))
+            elif jk == "j_castle":
+                ts = normalize_suit(get_joker_ability_field(j, "suit"))
+                if ts:
+                    hits = [i for i in discardable_indices if _card_matches_suit(hand_cards[i], ts, j_keys)]
+                    if hits:
+                        _add_discard_set(set(hits[:max_draw]))
+        if "j_hit_the_road" in j_keys:
+            jacks = [i for i in discardable_indices if _card_rank(hand_cards[i]) == "J"]
+            if jacks:
+                _add_discard_set(set(jacks[:max_draw]))
+        if "j_faceless" in j_keys:
+            faces = [i for i in discardable_indices if _is_face(hand_cards[i], j_keys)]
+            if len(faces) >= 3:
+                _add_discard_set(set(faces[:min(max_draw, len(faces))]))
 
     # 1. Flush draws: for each suit with >= 3 cards, keep all cards of that suit and dump off-suit cards
     by_suit: dict[str, list[int]] = {}
     for idx, c in enumerate(hand_cards):
-        suit = c.get("value", {}).get("suit", "")
+        suit = _card_suit(c)
         if suit:
             by_suit.setdefault(suit, []).append(idx)
     for suit, idxs in sorted(by_suit.items(), key=lambda kv: len(kv[1]), reverse=True):
@@ -186,7 +451,6 @@ def _generate_smart_discard_combos(
     paired_indices = {idx for idxs in by_rank.values() if len(idxs) >= 2 for idx in idxs}
     if paired_indices:
         _add_keep_set(paired_indices)
-        # Also test keeping only the single highest pair/trips + highest kicker
         top_groups = sorted(
             [idxs for idxs in by_rank.values() if len(idxs) >= 2],
             key=lambda g: (len(g), RANK_ORDER.get(_card_rank(hand_cards[g[0]]), 0)),
@@ -211,7 +475,7 @@ def _generate_smart_discard_combos(
         if len(run_idxs) >= 3:
             _add_keep_set(run_idxs)
 
-    # 4. Fill remaining budget (up to 16 combos) by discarding lowest-rank cards
+    # 4. Fill remaining budget (up to 18 combos) by discarding lowest-rank cards
     lowest_first = sorted(
         discardable_indices,
         key=lambda idx: RANK_ORDER.get(_card_rank(hand_cards[idx]), 0),
@@ -222,10 +486,10 @@ def _generate_smart_discard_combos(
             if forced_indices.issubset(set(c_sorted)) and c_sorted not in seen and set(c_sorted).issubset(discardable_set):
                 seen.add(c_sorted)
                 candidates.append(c_sorted)
-                if len(candidates) >= 16:
+                if len(candidates) >= 18:
                     return candidates
 
-    return candidates[:16]
+    return candidates[:18]
 
 
 def choose_hand_or_discard(
@@ -237,7 +501,8 @@ def choose_hand_or_discard(
 ) -> tuple[str, list[int]]:
     """
     Combine Greedy Best-First Search (for playing hands) with draw-aware 1-ply
-    Monte Carlo Search (for discarding) while enforcing active Boss Blind rules.
+    Monte Carlo Search (for discarding) while enforcing active Boss Blind rules
+    and Joker behavioral hooks.
     """
     hand_cards = state.get("hand", {}).get("cards", [])
     n_hand = len(hand_cards)
@@ -254,7 +519,8 @@ def choose_hand_or_discard(
 
     money = int(state.get("money", 0))
     played_history = played_hand_types or []
-    joker_keys = {j["key"] for j in state.get("jokers", {}).get("cards", [])}
+    jokers = state.get("jokers", {}).get("cards", [])
+    joker_keys = {j["key"] for j in jokers if not _is_debuffed(j)}
     preferred_hand = get_preferred_hand_archetype(state)
 
     target_total = _get_target_score(state)
@@ -287,7 +553,7 @@ def choose_hand_or_discard(
             held = [hand_cards[i] for i in all_indices if i not in combo_set]
 
             raw_score = estimate_hand_score(played, held, state)
-            hand_type = evaluate_poker_hand(played, joker_keys)[0]
+            hand_type, scoring_cards = evaluate_poker_hand(played, joker_keys)
             constrained_score = apply_boss_constraints(
                 blind=blind,
                 hand_cards=hand_cards,
@@ -301,10 +567,21 @@ def choose_hand_or_discard(
             if constrained_score < 0:
                 continue
 
-            penalty = _held_card_retention_penalty(held, played, chips_needed, constrained_score)
-            # Slight tie-breaker toward the build's target hand when scores are close
+            behavioral_adj = _play_behavioral_adjustment(
+                played_cards=played,
+                held_cards=held,
+                hand_type=hand_type,
+                scoring_cards=scoring_cards,
+                state=state,
+                jokers=jokers,
+                joker_keys=joker_keys,
+                target_remaining=chips_needed,
+                expected_score=constrained_score,
+                played_history=played_history,
+                most_played_hand=most_played_hand,
+            )
             archetype_bonus = (constrained_score * 0.08) if hand_type == preferred_hand else 0.0
-            utility = constrained_score + archetype_bonus - penalty
+            utility = constrained_score + archetype_bonus + behavioral_adj
 
             if utility > best_play_utility:
                 best_play_utility = utility
@@ -324,7 +601,7 @@ def choose_hand_or_discard(
     if discards_left <= 0 and hands_left >= 2 and best_play_score < chips_needed * 0.65 and len(remaining_deck) > 0:
         by_suit: dict[str, list[int]] = {}
         for idx, c in enumerate(hand_cards):
-            s = c.get("value", {}).get("suit", "")
+            s = _card_suit(c)
             if s:
                 by_suit.setdefault(s, []).append(idx)
         flush_draw = max(by_suit.values(), key=len, default=[])
@@ -336,19 +613,25 @@ def choose_hand_or_discard(
             if 1 <= len(junk) <= 5:
                 return "play", sorted(junk[:5])
 
-    # If the best play clears the blind right now (or we have 0 discards left), play immediately
-    if best_play_score >= chips_needed or discards_left <= 0 or len(remaining_deck) == 0:
+    # Check if Burnt Joker / Trading Card wants a high-value first discard before a one-shot clear
+    urgent_first_discard = False
+    if discards_left > 0 and _is_first_discard_of_round(state) and len(remaining_deck) > 0:
+        if "j_burnt" in joker_keys and hands_left >= 2:
+            urgent_first_discard = True
+        elif "j_trading" in joker_keys and len(remaining_deck) + n_hand > 35:
+            urgent_first_discard = True
+
+    # If the best play clears the blind right now (and no urgent first-discard setup), play immediately
+    if (best_play_score >= chips_needed and not urgent_first_discard) or discards_left <= 0 or len(remaining_deck) == 0:
         return "play", sorted(best_play_indices)
-                
-    # 2. Draw-Aware 1-Ply Search over candidate discards (Flush / Full House / Straight / Lowest)
+
+    # 2. Draw-Aware 1-Ply Search over candidate discards
     best_play_set = set(best_play_indices)
-    # Only allow breaking up weak hands (High Card / Pair / Two Pair / Three of a Kind);
-    # NEVER discard cards out of a made Straight, Flush, Full House, or Four of a Kind!
     strong_made_hands = {
         "Straight", "Flush", "Full House", "Four of a Kind",
         "Straight Flush", "Five of a Kind", "Flush House", "Flush Five",
     }
-    if best_play_score < chips_needed and best_play_type not in strong_made_hands:
+    if (best_play_score < chips_needed and best_play_type not in strong_made_hands) or urgent_first_discard:
         discardable_indices = all_indices
     else:
         discardable_indices = [i for i in all_indices if i not in best_play_set or i in forced_indices]
@@ -367,11 +650,15 @@ def choose_hand_or_discard(
         forced_indices=forced_indices,
         max_draw=max_draw,
         preferred_hand=preferred_hand,
+        state=state,
+        jokers=jokers,
+        joker_keys=joker_keys,
     )
 
     for d_combo in candidate_discards:
         k = len(d_combo)
         d_set = set(d_combo)
+        discarded_cards = [hand_cards[i] for i in d_combo]
         kept_cards = [hand_cards[i] for i in all_indices if i not in d_set]
 
         total_next_best = 0.0
@@ -413,18 +700,21 @@ def choose_hand_or_discard(
         one_shot_rate = one_shot_hits / mc_samples
         preferred_rate = preferred_hits / mc_samples
 
-        # Boost discard EV when drawing toward a 1-hand blind clear (especially Ante 1) or our target hand
+        joker_disc_bonus = _discard_behavioral_bonus(
+            discarded_cards=discarded_cards,
+            state=state,
+            jokers=jokers,
+            joker_keys=joker_keys,
+            preferred_hand=preferred_hand,
+        )
         one_shot_bonus = (chips_needed * 0.35 * one_shot_rate) if (ante_num == 1 or hands_left >= 2) else 0.0
         target_hand_bonus = (mean_next * 0.15 * preferred_rate)
-        expected_next_score = (mean_next + one_shot_bonus + target_hand_bonus) * weights["w_discard_bias"]
+        expected_next_score = (mean_next + one_shot_bonus + target_hand_bonus) * weights["w_discard_bias"] + joker_disc_bonus
 
-        # In Ante 1, avoid settling for a non-clearing Two Pair/Pair when a realistic 1-hand clear draw exists
         threshold = best_play_score
         if ante_num == 1 and best_play_type in ("Two Pair", "Pair", "High Card") and one_shot_rate >= 0.25:
             threshold *= 0.85
 
-        # If current play cannot beat the blind (best_play_score < chips_needed), ALWAYS allow discarding
-        # when it improves expected score—especially when hands_left == 1 (e.g. The Needle)!
         can_discard = (
             expected_next_score >= chips_needed
             or hands_left > 1
@@ -450,6 +740,60 @@ def _mod_field(item: dict, field: str, default=None):
     return mod.get(field, default) if isinstance(mod, dict) else default
 
 
+def arrange_jokers_for_shop_exit(jokers: list[dict], weights: dict, ante_num: int) -> list[int]:
+    """
+    Order Jokers optimally for scoring while protecting high-value Jokers from
+    Cerulean/Ceremonial Dagger (`j_ceremonial` destroys the Joker to its right
+    when Blind is selected).
+    """
+    order = get_optimal_joker_order(jokers)
+    if len(order) <= 1:
+        return order
+
+    keys_in_order = [jokers[i].get("key", "") for i in order]
+    if "j_ceremonial" not in keys_in_order:
+        return order
+
+    # Move `j_ceremonial` to the rightmost slot (so it destroys nothing) unless there is
+    # a cheap disposable Joker (< 7.0 strategic value) we intentionally want it to eat.
+    dagger_pos = keys_in_order.index("j_ceremonial")
+    dagger_idx = order.pop(dagger_pos)
+
+    sacrificial_pos = None
+    for pos, orig_idx in enumerate(order):
+        j = jokers[orig_idx]
+        if _mod_field(j, "eternal", False):
+            continue
+        if score_joker(j, weights, ante_num, is_owned=True) < 7.0:
+            sacrificial_pos = pos
+            break
+
+    if sacrificial_pos is not None:
+        order.insert(sacrificial_pos, dagger_idx)
+    else:
+        order.append(dagger_idx)
+
+    return order
+
+
+def _shop_synergy_item_bonus(item: dict, jokers: list[dict], weights: dict) -> float:
+    """Extra shop valuation for items that directly feed owned scaling Jokers."""
+    joker_keys = {j.get("key", "") for j in jokers}
+    c_set = item.get("set", "")
+    c_key = item.get("key", "")
+    bonus = 0.0
+
+    if "j_constellation" in joker_keys and c_set == "PLANET":
+        bonus += 6.0
+    if "j_campfire" in joker_keys and c_set in ("TAROT", "PLANET", "JOKER"):
+        bonus += 4.5
+    if "j_caino" in joker_keys and c_key in ("c_hanged_man", "c_justice", "c_familiar", "j_trading"):
+        bonus += 8.0
+    if "j_vampire" in joker_keys and c_key in ("c_empress", "c_heirophant", "c_magician", "c_lovers", "c_tower"):
+        bonus += 5.0
+    return bonus
+
+
 def run_shop_hill_climbing(
     client: BalatroClient,
     state: dict,
@@ -472,7 +816,8 @@ def run_shop_hill_climbing(
         money = state.get("money", 0)
         ante_num = state.get("ante_num", 1)
         jokers = state.get("jokers", {}).get("cards", [])
-        owned_ids = {j.get("id") for j in jokers}  # Track currently owned Joker IDs
+        joker_keys = {j.get("key", "") for j in jokers}
+        owned_ids = {j.get("id") for j in jokers}
         joker_limit = state.get("jokers", {}).get("limit", 5)
         cons_cards = state.get("consumables", {}).get("cards", [])
         cons_limit = state.get("consumables", {}).get("limit", 2)
@@ -505,7 +850,11 @@ def run_shop_hill_climbing(
                 continue
 
             sim_jokers = jokers + [item] if item_set == "JOKER" else jokers
-            bonus = 0.0 if item_set == "JOKER" else score_shop_card(item, weights, ante_num, state=state)
+            bonus = (
+                0.0
+                if item_set == "JOKER"
+                else score_shop_card(item, weights, ante_num, state=state) + _shop_synergy_item_bonus(item, jokers, weights)
+            )
             new_val = evaluate_build(sim_jokers, money - cost, ante_num, weights, owned_ids=owned_ids) + bonus
 
             if new_val > best_val:
@@ -542,7 +891,8 @@ def run_shop_hill_climbing(
                 continue
             sell_val = _cost_field(j, "sell", 0)
             sim_jokers = [other for idx, other in enumerate(jokers) if idx != i]
-            new_val = evaluate_build(sim_jokers, money + sell_val, ante_num, weights, owned_ids=owned_ids)
+            campfire_bonus = 4.0 if "j_campfire" in joker_keys and j.get("key") != "j_campfire" else 0.0
+            new_val = evaluate_build(sim_jokers, money + sell_val, ante_num, weights, owned_ids=owned_ids) + campfire_bonus
             if new_val > best_val:
                 best_val = new_val
                 best_action = ("sell_joker", i)
@@ -550,8 +900,11 @@ def run_shop_hill_climbing(
         # Neighbor 5: Reroll the shop
         if not reroll_failed and money >= reroll_cost:
             post_reroll_cash = money - reroll_cost
-            if post_reroll_cash >= 6:
+            min_cash_buffer = 0 if "j_vagabond" in joker_keys else 6
+            if post_reroll_cash >= min_cash_buffer:
                 expected_gain = weights["w_reroll_prior"] * (0.6 if len(jokers) < joker_limit else 0.25)
+                if "j_flash" in joker_keys:
+                    expected_gain += 3.5
                 new_val = evaluate_build(jokers, post_reroll_cash, ante_num, weights, owned_ids=owned_ids) + expected_gain
                 if new_val > best_val:
                     best_val = new_val
@@ -563,7 +916,7 @@ def run_shop_hill_climbing(
                 if s_idx in failed_card_indices or item.get("set") != "JOKER":
                     continue
                 if _mod_field(item, "edition") == "NEGATIVE":
-                    continue  # Already handled by buy_card without needing a sell
+                    continue
                 buy_cost = _cost_field(item, "buy", 999)
 
                 for j_idx, owned in enumerate(jokers):
@@ -644,13 +997,23 @@ def run_shop_hill_climbing(
 
         state = client.get_public_state(raw_state)
 
-        # Immediately use any consumable that does not require hand card targets
+        # Immediately use non-targeted consumables unless holding a Planet for Observatory / Perkeo
         cons_now = state.get("consumables", {}).get("cards", [])
+        jokers_now = state.get("jokers", {}).get("cards", [])
+        has_perkeo = any(j.get("key") == "j_perkeo" for j in jokers_now)
+        has_observatory = "v_observatory" in state.get("used_vouchers", {})
+        preferred = get_preferred_hand_archetype(state)
+
         for c_idx, cons in enumerate(cons_now):
             c_set = cons.get("set", "")
             c_key = cons.get("key", "")
             if c_set == "PLANET" or (c_set in ("TAROT", "SPECTRAL") and c_key not in CONSUMABLE_TARGET_COUNTS):
-                if c_key in ("c_judgement", "c_soul") and len(state.get("jokers", {}).get("cards", [])) >= joker_limit:
+                if c_key in ("c_judgement", "c_soul") and len(jokers_now) >= joker_limit:
+                    continue
+                if c_key == "c_fool":
+                    continue
+                # Hold 1 Planet matching our primary hand if Observatory or Perkeo is active
+                if c_set == "PLANET" and (has_observatory or has_perkeo) and preferred.lower() in cons.get("label", "").lower():
                     continue
                 if verbose:
                     print(f"    [SHOP] Using consumable [{c_set}: {c_key}]")
@@ -664,16 +1027,15 @@ def run_shop_hill_climbing(
                         print(f"    [SHOP] Postponing consumable {c_key} ({exc})")
                 break
 
-    # Optimize Joker order before leaving the shop
+    # Optimize Joker order (including Ceremonial Dagger protection) before leaving the shop
     jokers_final = state.get("jokers", {}).get("cards", [])
-    optimal_order = get_optimal_joker_order(jokers_final)
+    optimal_order = arrange_jokers_for_shop_exit(jokers_final, weights, state.get("ante_num", 1))
     if optimal_order != list(range(len(jokers_final))) and len(jokers_final) > 1:
         try:
             raw_state = client.rpc("rearrange", {"jokers": optimal_order})
         except Exception:
             pass
 
-    # Do not leave the shop if a booster pack is currently open or opening
     if "BOOSTER" in state.get("state", "") or "PACK" in state.get("state", ""):
         return raw_state if raw_state is not None else client.rpc("gamestate")
 
@@ -683,6 +1045,7 @@ def run_shop_hill_climbing(
     if verbose:
         print("    [SHOP] Leaving shop -> next_round")
     return client.rpc("next_round")
+
 
 def _select_consumable_targets(consumable_key: str, hand_cards: list[dict]) -> list[int]:
     """Pick the best 0-based hand indices for a targeted Tarot/Spectral card."""
@@ -698,7 +1061,6 @@ def _select_consumable_targets(consumable_key: str, hand_cards: list[dict]) -> l
         ]
         pool = off_suit if len(off_suit) >= needed else all_indices
     elif consumable_key not in DESTROY_TARGET_CARDS and consumable_key not in ("c_death", "c_strength"):
-        # Prefer unenhanced cards when applying Glass/Steel/Mult/Bonus enhancements
         unenhanced = [
             i for i in all_indices
             if not (isinstance(hand_cards[i].get("modifier"), dict) and hand_cards[i]["modifier"].get("enhancement"))
@@ -713,6 +1075,8 @@ def _select_consumable_targets(consumable_key: str, hand_cards: list[dict]) -> l
         reverse=(consumable_key not in DESTROY_TARGET_CARDS),
     )
     return sorted(ranked[:needed])
+
+
 def handle_booster_pack(
     client: BalatroClient,
     state: dict,
@@ -775,16 +1139,15 @@ def handle_booster_pack(
         c_set = card.get("set", "")
         c_key = card.get("key", "")
 
-        # Skip Joker cards or The Soul if Joker slots are still full
         if (c_set == "JOKER" or c_key == "c_soul") and len(jokers) >= joker_limit and _mod_field(card, "edition") != "NEGATIVE":
             continue
 
         if c_key in CONSUMABLE_TARGET_COUNTS and len(hand_cards) < CONSUMABLE_TARGET_COUNTS[c_key]:
             continue
 
-        sc = score_shop_card(card, weights, ante_num, state=state)
+        sc = score_shop_card(card, weights, ante_num, state=state) + _shop_synergy_item_bonus(card, jokers, weights)
         if c_key == "c_soul":
-            sc = max(sc, weights["w_x_mult"] * 1.5)  # Always prioritize The Soul when a slot is open
+            sc = max(sc, weights["w_x_mult"] * 1.5)
 
         if sc > best_score:
             best_score = sc
@@ -828,7 +1191,6 @@ def handle_booster_pack(
             print(f"    [PACK] Pack pick RPC stalled ({exc}); checking if pick already resolved...")
         time.sleep(1.5)
         raw = client.rpc("gamestate")
-        # If Black Hole / pack card already resolved, pack.cards will be empty or state will have left SMODS_BOOSTER_OPENED
         for _ in range(4):
             if raw.get("state") != "SMODS_BOOSTER_OPENED" or not raw.get("pack", {}).get("cards"):
                 time.sleep(0.5)
@@ -836,7 +1198,6 @@ def handle_booster_pack(
             time.sleep(0.8)
             raw = client.rpc("gamestate")
 
-        # Only skip if cards are genuinely still sitting unpicked in the pack
         if raw.get("state") == "SMODS_BOOSTER_OPENED" and raw.get("pack", {}).get("cards"):
             try:
                 return client.rpc("pack", {"skip": True})

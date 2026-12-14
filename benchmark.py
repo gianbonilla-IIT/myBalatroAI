@@ -13,11 +13,12 @@ from datetime import datetime
 from pathlib import Path
 
 from client import BalatroClient
-from heuristics import BASE_WEIGHTS, get_optimal_joker_order, score_tag
+from heuristics import BASE_WEIGHTS, get_optimal_joker_order, get_preferred_hand_archetype, score_tag
 from scoring import RANK_ORDER, _card_rank, evaluate_poker_hand
 from search import (
     CONSUMABLE_TARGET_COUNTS,
     DESTROY_TARGET_CARDS,
+    arrange_jokers_for_shop_exit,
     choose_hand_or_discard,
     handle_booster_pack,
     run_shop_hill_climbing,
@@ -51,6 +52,17 @@ def run_single_episode(
         if phase == "BLIND_SELECT":
             played_hand_types_this_round.clear()
             postponed_consumable_ids.clear()
+
+            # Ensure Ceremonial Dagger ordering is safe before selecting a Blind
+            jokers_now = state.get("jokers", {}).get("cards", [])
+            if any(j.get("key") == "j_ceremonial" for j in jokers_now) and len(jokers_now) > 1:
+                safe_order = arrange_jokers_for_shop_exit(jokers_now, weights, state.get("ante_num", 1))
+                if safe_order != list(range(len(jokers_now))):
+                    try:
+                        raw = client.rpc("rearrange", {"jokers": safe_order})
+                        state = client.get_public_state(raw)
+                    except Exception:
+                        pass
 
             current_blind = next(
                 (b for b in state["blinds"].values() if b.get("status") == "SELECT"),
@@ -95,8 +107,13 @@ def run_single_episode(
                     state = client.get_public_state(raw)
                     continue
 
-            # Use any held consumable safely once hand draw animation settles
+            # Use held consumables while preserving Observatory / Perkeo Planet anchors
             cons_cards = state.get("consumables", {}).get("cards", [])
+            jokers_now = state.get("jokers", {}).get("cards", [])
+            has_perkeo = any(j.get("key") == "j_perkeo" for j in jokers_now)
+            has_observatory = "v_observatory" in state.get("used_vouchers", {})
+            preferred_hand = get_preferred_hand_archetype(state)
+
             used_consumable = False
             for c_idx, cons in enumerate(cons_cards):
                 c_id = str(cons.get("id", f"{c_idx}_{cons.get('key', '')}"))
@@ -106,9 +123,17 @@ def run_single_episode(
                 c_key = cons.get("key", "")
                 c_set = cons.get("set", "")
 
+                # Keep 1 matching Planet in consumable slot if Observatory or Perkeo is active
+                if (
+                    c_set == "PLANET"
+                    and (has_observatory or has_perkeo)
+                    and preferred_hand.lower() in cons.get("label", "").lower()
+                ):
+                    postponed_consumable_ids.add(c_id)
+                    continue
+
                 if c_key in CONSUMABLE_TARGET_COUNTS and len(hand_cards) >= CONSUMABLE_TARGET_COUNTS[c_key]:
                     needed = CONSUMABLE_TARGET_COUNTS[c_key]
-                    # Prefer unenhanced cards when applying enhancements (not Hanged Man / Death / Strength)
                     if c_key not in DESTROY_TARGET_CARDS and c_key not in ("c_death", "c_strength"):
                         candidates = [
                             idx for idx in range(len(hand_cards))
@@ -128,7 +153,7 @@ def run_single_episode(
                     if verbose:
                         print(f"    [HAND] Using consumable {c_key} on targets={targets}")
                     try:
-                        time.sleep(0.15)  # Allow deal animation / G.CONTROLLER.locked to clear
+                        time.sleep(0.15)
                         raw = client.rpc("use", {"consumable": c_idx, "cards": targets})
                         if log_decisions:
                             decision_log.append(("USE_CONSUMABLE", c_key, targets))
@@ -140,7 +165,7 @@ def run_single_episode(
                         postponed_consumable_ids.add(c_id)
 
                 elif c_set == "PLANET" or (c_set in ("TAROT", "SPECTRAL") and c_key not in CONSUMABLE_TARGET_COUNTS):
-                    if c_key in ("c_judgement", "c_soul") and len(state.get("jokers", {}).get("cards", [])) >= state.get("jokers", {}).get("limit", 5):
+                    if c_key in ("c_judgement", "c_soul") and len(jokers_now) >= state.get("jokers", {}).get("limit", 5):
                         postponed_consumable_ids.add(c_id)
                         continue
                     if verbose:
