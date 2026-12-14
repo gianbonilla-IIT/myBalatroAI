@@ -73,18 +73,6 @@ SYNERGY_PAIRS = [
     ({"j_droll", "j_crafty", "j_tribe"}, {"j_lusty_joker", "j_greedy_joker", "j_wrathful_joker", "j_gluttenous_joker"}, 1.0),
 ]
 
-HIGH_VALUE_TAGS = {
-    "Investment Tag": 22.0,
-    "Rare Tag": 20.0,
-    "Negative Tag": 24.0,
-    "Polychrome Tag": 20.0,
-    "Uncommon Tag": 16.0,
-    "Coupon Tag": 18.0,
-    "Economy Tag": 18.0,
-    "Buffoon Tag": 15.0,
-}
-
-
 def score_joker(joker: dict, weights: dict, ante_num: int = 1) -> float:
     """Estimate the strategic value of owning a specific Joker."""
     key = joker.get("key", "")
@@ -216,11 +204,31 @@ def evaluate_build(jokers: list[dict], money: int, ante_num: int, weights: dict)
 
 
 def score_tag(tag_name: str, state: dict, weights: dict) -> float:
-    """Evaluate whether skipping a Small or Big Blind for its Tag is worthwhile."""
-    # Never skip in Ante 1 Round 1 if we have 0 Jokers and little money
-    if state.get("ante_num", 1) == 1 and len(state.get("jokers", {}).get("cards", [])) == 0:
-        return 0.0
-    return HIGH_VALUE_TAGS.get(tag_name, 5.0)
+    """
+    Evaluate whether skipping a Small or Big Blind for its Tag is worthwhile.
+    Only skip for:
+      1. Investment Tag (any Ante)
+      2. Holographic Tag in early Antes (Ante 1 to 3)
+      3. Any tag when holding Throwback (j_throwback), which gains +0.25 XMult per skip
+    """
+    ante_num = state.get("ante_num", 1)
+    jokers = state.get("jokers", {}).get("cards", [])
+    has_throwback = any(j.get("key") == "j_throwback" for j in jokers)
+    threshold = weights.get("w_skip_threshold", 15.0)
+
+    # 1. Investment Tag is always worth skipping for
+    if tag_name == "Investment Tag":
+        return threshold + 7.0
+
+    # 2. Early Holographic Tag (Antes 1-3)
+    if tag_name == "Holographic Tag" and ante_num <= 3:
+        return threshold + 5.0
+
+    # 3. Holding Throwback encourages skipping Small/Big Blinds to scale XMult
+    if has_throwback:
+        return threshold + 4.0
+
+    return 0.0
 
 
 def get_optimal_joker_order(jokers: list[dict]) -> list[int]:
