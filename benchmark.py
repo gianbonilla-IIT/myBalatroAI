@@ -7,7 +7,6 @@
 
 import csv
 import json
-import os
 import time
 import requests
 from datetime import datetime
@@ -15,6 +14,7 @@ from pathlib import Path
 
 from client import BalatroClient
 from heuristics import BASE_WEIGHTS, score_tag
+from scoring import RANK_ORDER, _card_rank, evaluate_poker_hand
 from search import (
     CONSUMABLE_TARGET_COUNTS,
     DESTROY_TARGET_CARDS,
@@ -42,11 +42,16 @@ def run_single_episode(
     blinds_cleared = 0
     last_round_chips = 0
     decision_log = []
+    played_hand_types_this_round: list[str] = []
+    postponed_consumable_ids: set[str] = set()
 
     while state["state"] != "GAME_OVER":
         phase = state["state"]
 
         if phase == "BLIND_SELECT":
+            played_hand_types_this_round.clear()
+            postponed_consumable_ids.clear()
+
             current_blind = next(
                 (b for b in state["blinds"].values() if b.get("status") == "SELECT"),
                 None,
@@ -72,37 +77,101 @@ def run_single_episode(
 
         elif phase == "SELECTING_HAND":
             last_round_chips = int(state.get("round", {}).get("chips", 0))
-
-            # Use any held consumable now that hand cards are drawn
-            cons_cards = state.get("consumables", {}).get("cards", [])
             hand_cards = state.get("hand", {}).get("cards", [])
+
+            # Verdant Leaf: sell cheapest non-eternal Joker if all cards are debuffed
+            cur_blind = next((b for b in state.get("blinds", {}).values() if b.get("status") == "CURRENT"), {})
+            if cur_blind.get("key") == "bl_final_leaf" and hand_cards and all(c.get("state", {}).get("debuff") for c in hand_cards):
+                jokers_now = state.get("jokers", {}).get("cards", [])
+                sellable = [
+                    i for i, j in enumerate(jokers_now)
+                    if not (isinstance(j.get("modifier"), dict) and j["modifier"].get("eternal"))
+                ]
+                if sellable:
+                    worst_j = min(sellable, key=lambda idx: jokers_now[idx].get("cost", {}).get("sell", 0))
+                    if verbose:
+                        print(f"    [BOSS] Verdant Leaf -> selling Joker idx={worst_j}")
+                    raw = client.rpc("sell", {"joker": worst_j})
+                    state = client.get_public_state(raw)
+                    continue
+
+            # Use any held consumable safely now that hand cards are drawn
+            cons_cards = state.get("consumables", {}).get("cards", [])
             used_consumable = False
             for c_idx, cons in enumerate(cons_cards):
+                c_id = str(cons.get("id", f"{c_idx}_{cons.get('key', '')}"))
+                if c_id in postponed_consumable_ids:
+                    continue
+
                 c_key = cons.get("key", "")
+                c_set = cons.get("set", "")
+
                 if c_key in CONSUMABLE_TARGET_COUNTS and len(hand_cards) >= CONSUMABLE_TARGET_COUNTS[c_key]:
                     needed = CONSUMABLE_TARGET_COUNTS[c_key]
-                    # Destroy lowest cards with Hanged Man; buff/convert highest cards otherwise
                     ranked = sorted(
                         range(len(hand_cards)),
-                        key=lambda idx: hand_cards[idx].get("value", {}).get("nominal", 0),
+                        key=lambda idx: RANK_ORDER.get(_card_rank(hand_cards[idx]), 0),
                         reverse=(c_key not in DESTROY_TARGET_CARDS),
                     )
                     targets = sorted(ranked[:needed])
                     if verbose:
                         print(f"    [HAND] Using consumable {c_key} on targets={targets}")
-                    if log_decisions:
-                        decision_log.append(("USE_CONSUMABLE", c_key, targets))
-                    raw = client.rpc("use", {"consumable": c_idx, "cards": targets})
-                    used_consumable = True
-                    break
+                    try:
+                        raw = client.rpc("use", {"consumable": c_idx, "cards": targets})
+                        if log_decisions:
+                            decision_log.append(("USE_CONSUMABLE", c_key, targets))
+                        used_consumable = True
+                        break
+                    except RuntimeError as exc:
+                        if verbose:
+                            print(f"    [HAND] Postponing {c_key} ({exc})")
+                        postponed_consumable_ids.add(c_id)
+
+                elif c_set == "PLANET" or (c_set in ("TAROT", "SPECTRAL") and c_key not in CONSUMABLE_TARGET_COUNTS):
+                    if c_key == "c_judgement" and len(state.get("jokers", {}).get("cards", [])) >= state.get("jokers", {}).get("limit", 5):
+                        postponed_consumable_ids.add(c_id)
+                        continue
+                    if verbose:
+                        print(f"    [HAND] Using consumable {c_key}")
+                    try:
+                        raw = client.rpc("use", {"consumable": c_idx})
+                        if log_decisions:
+                            decision_log.append(("USE_CONSUMABLE", c_key))
+                        used_consumable = True
+                        break
+                    except RuntimeError as exc:
+                        if verbose:
+                            print(f"    [HAND] Postponing {c_key} ({exc})")
+                        postponed_consumable_ids.add(c_id)
 
             if used_consumable:
                 state = client.get_public_state(raw)
                 continue
 
-            action, indices = choose_hand_or_discard(state, weights)
+            # Determine most-played poker hand for The Ox boss constraint
+            hands_info = state.get("hands", {})
+            most_played_hand = None
+            max_played_count = 0
+            for h_name, h_stats in hands_info.items():
+                cnt = int(h_stats.get("played", 0))
+                if cnt > max_played_count:
+                    max_played_count = cnt
+                    most_played_hand = h_name
+
+            action, indices = choose_hand_or_discard(
+                state,
+                weights,
+                played_hand_types=played_hand_types_this_round,
+                most_played_hand=most_played_hand,
+            )
+            if action == "play" and indices:
+                played_cards = [hand_cards[i] for i in indices if i < len(hand_cards)]
+                joker_keys = {j["key"] for j in state.get("jokers", {}).get("cards", [])}
+                hand_type = evaluate_poker_hand(played_cards, joker_keys)[0]
+                played_hand_types_this_round.append(hand_type)
+
             if verbose:
-                cards_str = [state["hand"]["cards"][i]["key"] for i in indices]
+                cards_str = [hand_cards[i]["key"] for i in indices]
                 print(f"    -> {action.upper()} {cards_str}")
             if log_decisions:
                 decision_log.append((action.upper(), indices))
@@ -177,13 +246,15 @@ def evaluate_weights(
                 print("  -> Server unresponsive; restart 'balatrobot serve' if subsequent runs fail.")
             continue
 
+        runs.append(res)
         if res["won"]:
             wins += 1
         total_ante += res["ante_num"]
         total_blinds += res["blinds_cleared"]
         total_score += res["final_score"]
 
-        win_rate_so_far = (wins / run_idx) * 100.0
+        completed = len(runs)
+        win_rate_so_far = (wins / completed) * 100.0
         print(
             f"[Run {run_idx:02d}/{num_runs:02d}] "
             f"Won (Ante 8): {str(res['won']):<5} | "
@@ -194,24 +265,23 @@ def evaluate_weights(
             f"Win Rate: {win_rate_so_far:.1f}%"
         )
 
+    completed_count = max(1, len(runs))
     summary = {
         "label": label,
         "timestamp": timestamp,
-        "num_runs": num_runs,
-        "win_rate_pct": round((wins / num_runs) * 100.0, 2),
+        "num_runs": len(runs),
+        "win_rate_pct": round((wins / completed_count) * 100.0, 2),
         "wins": wins,
-        "avg_ante": round(total_ante / num_runs, 2),
-        "avg_blinds_cleared": round(total_blinds / num_runs, 2),
-        "avg_final_score": round(total_score / num_runs, 2),
+        "avg_ante": round(total_ante / completed_count, 2),
+        "avg_blinds_cleared": round(total_blinds / completed_count, 2),
+        "avg_final_score": round(total_score / completed_count, 2),
         "weights": weights,
     }
 
-    # Save summary JSON
     summary_file = out_path / f"{label}_summary_{timestamp}.json"
     with open(summary_file, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
 
-    # Save per-run CSV table
     csv_file = out_path / f"{label}_runs_{timestamp}.csv"
     with open(csv_file, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
@@ -219,7 +289,6 @@ def evaluate_weights(
         for idx, r in enumerate(runs, start=1):
             writer.writerow([idx, r["won"], r["ante_num"], r["blinds_cleared"], r["final_score"], r["duration_sec"]])
 
-    # Save decision logs for inspection / presentation
     if log_decisions:
         logs_file = out_path / f"{label}_decisions_{timestamp}.json"
         with open(logs_file, "w", encoding="utf-8") as f:
@@ -231,7 +300,7 @@ def evaluate_weights(
 
     print(
         f"\n--- Summary ({label}) ---\n"
-        f"Win Rate (Ante 8): {summary['win_rate_pct']}% ({wins}/{num_runs})\n"
+        f"Win Rate (Ante 8): {summary['win_rate_pct']}% ({wins}/{len(runs)})\n"
         f"Avg Ante Reached:  {summary['avg_ante']}\n"
         f"Avg Blinds Cleared:{summary['avg_blinds_cleared']} / 24\n"
         f"Avg Final Score:   {summary['avg_final_score']:,.0f}\n"
@@ -242,5 +311,4 @@ def evaluate_weights(
 
 if __name__ == "__main__":
     client = BalatroClient()
-    # Set verbose=True whenever you want live step-by-step telemetry during a presentation
     evaluate_weights(client, BASE_WEIGHTS, num_runs=5, label="baseline", verbose=True)

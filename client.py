@@ -3,8 +3,9 @@ import requests
 
 
 class BalatroClient:
-    def __init__(self, url: str = "http://127.0.0.1:12346"):
+    def __init__(self, url: str = "http://127.0.0.1:12346", timeout: float = 25.0):
         self.url = url
+        self.timeout = timeout
         self._req_id = 0
 
     def rpc(self, method: str, params: dict | None = None) -> dict:
@@ -12,7 +13,7 @@ class BalatroClient:
         payload = {"jsonrpc": "2.0", "method": method, "id": self._req_id}
         if params is not None:
             payload["params"] = params
-        res = requests.post(self.url, json=payload, timeout=10).json()
+        res = requests.post(self.url, json=payload, timeout=self.timeout).json()
         if "error" in res:
             raise RuntimeError(f"RPC {method} failed: {res['error']['message']}")
         return res["result"]

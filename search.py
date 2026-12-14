@@ -1,15 +1,20 @@
 import itertools
 import random
 from client import BalatroClient
-from scoring import estimate_hand_score, evaluate_poker_hand, _enhancement, _card_rank
+from scoring import (
+    RANK_ORDER,
+    estimate_hand_score,
+    evaluate_poker_hand,
+    _enhancement,
+    _card_rank,
+)
 from heuristics import (
     evaluate_build,
-    score_joker,
     score_shop_card,
     get_optimal_joker_order,
 )
 
-# Tarot/Spectral cards in booster packs that require 1 or 2 target cards from hand
+# Tarot/Spectral cards that require target cards from hand
 CONSUMABLE_TARGET_COUNTS: dict[str, int] = {
     # Targeted Tarot cards
     "c_magician": 2,
@@ -18,7 +23,6 @@ CONSUMABLE_TARGET_COUNTS: dict[str, int] = {
     "c_lovers": 1,
     "c_chariot": 1,
     "c_justice": 1,
-    "c_hermit": 0,
     "c_strength": 2,
     "c_hanged_man": 2,
     "c_death": 2,
@@ -42,18 +46,38 @@ CONSUMABLE_TARGET_COUNTS: dict[str, int] = {
 
 DESTROY_TARGET_CARDS = {"c_hanged_man", "c_familiar", "c_grim", "c_incantation"}
 
-def _get_target_score(state: dict) -> float:
-    """Read the target chips required for the currently active blind."""
+
+def _get_current_blind(state: dict) -> dict:
+    """Return the active blind dictionary (status == 'CURRENT'), or empty dict."""
     for blind in state.get("blinds", {}).values():
         if blind.get("status") == "CURRENT":
-            return float(blind.get("score", 300))
-    return 300.0
+            return blind
+    return {}
 
 
-def _held_card_retention_penalty(held_cards: list[dict], played_cards: list[dict], target_remaining: float, expected_score: float) -> float:
+def _get_target_score(state: dict) -> float:
+    """Read the target chips required for the currently active blind."""
+    blind = _get_current_blind(state)
+    return float(blind.get("score", 300))
+
+
+def _is_card_forced(card: dict) -> bool:
+    """Check whether Cerulean Bell forced-selected this card."""
+    if card.get("forced"):
+        return True
+    st = card.get("state")
+    return bool(st.get("forced")) if isinstance(st, dict) else False
+
+
+def _held_card_retention_penalty(
+    held_cards: list[dict],
+    played_cards: list[dict],
+    target_remaining: float,
+    expected_score: float,
+) -> float:
     """
-    Small tie-breaker / conservation adjustment:
-    - Penalize spending high-value Steel/Gold/Blue-Seal cards if we aren't clearing the blind yet.
+    Conservation adjustment:
+    - Penalize spending Steel/Gold cards if we aren't clearing the blind yet.
     """
     penalty = 0.0
     for c in played_cards:
@@ -61,6 +85,58 @@ def _held_card_retention_penalty(held_cards: list[dict], played_cards: list[dict
         if enh in ("STEEL", "GOLD") and expected_score < target_remaining:
             penalty += 15.0
     return penalty
+
+
+def apply_boss_constraints(
+    blind: dict,
+    hand_cards: list[dict],
+    play_indices: tuple[int, ...],
+    hand_type: str,
+    raw_score: float,
+    money: int,
+    played_hand_types: list[str],
+    most_played_hand: str | None = None,
+) -> float:
+    """
+    Adjusts or invalidates a candidate play's score based on the active Boss Blind.
+    Returns -1.0 if the play is illegal/unscored under the Boss Blind rule.
+    """
+    blind_key = blind.get("key", "")
+    blind_name = blind.get("name", "").lower()
+
+    # 1. Cerulean Bell: forced card MUST be included in the played cards
+    for idx, card in enumerate(hand_cards):
+        if _is_card_forced(card) and idx not in play_indices:
+            return -1.0
+
+    # 2. The Psychic: must play 5 cards (unless hand has fewer than 5 cards total)
+    if (blind_key == "bl_psychic" or "psychic" in blind_name) and len(hand_cards) >= 5 and len(play_indices) != 5:
+        return -1.0
+
+    # 3. The Eye: no repeat hand types this round
+    if (blind_key == "bl_eye" or "the eye" in blind_name) and hand_type in played_hand_types:
+        return -1.0
+
+    # 4. The Mouth: only 1 hand type allowed this round
+    if (blind_key == "bl_mouth" or "the mouth" in blind_name) and played_hand_types and hand_type != played_hand_types[0]:
+        return -1.0
+
+    adjusted = raw_score
+
+    # 5. The Flint: base chips and mult halved
+    if blind_key == "bl_flint" or "the flint" in blind_name:
+        adjusted *= 0.5
+
+    # 6. The Tooth: lose $1 per card played
+    if blind_key == "bl_tooth" or "the tooth" in blind_name:
+        adjusted -= len(play_indices) * 15.0
+
+    # 7. The Ox: playing most-played hand resets money to $0
+    if (blind_key == "bl_ox" or "the ox" in blind_name) and most_played_hand and hand_type == most_played_hand and money > 0:
+        adjusted -= money * 25.0
+
+    return adjusted
+
 
 def choose_hand_or_discard(
     state: dict,
@@ -71,18 +147,23 @@ def choose_hand_or_discard(
 ) -> tuple[str, list[int]]:
     """
     Combine Greedy Best-First Search (for playing hands) with 1-ply Depth-Limited Search
-    (for discarding) and return ("play" | "discard", sorted_card_indices).
+    (for discarding) while enforcing active Boss Blind rules.
     """
     hand_cards = state.get("hand", {}).get("cards", [])
     n_hand = len(hand_cards)
     if n_hand == 0:
         return "play", []
 
-    blind = state.get("blind", {})
-    joker_keys = {j["key"] for j in state.get("jokers", {}).get("cards", [])}
+    blind = _get_current_blind(state)
     blind_key = blind.get("key", "")
+    blind_name = blind.get("name", "").lower()
+    is_psychic = blind_key == "bl_psychic" or "psychic" in blind_name
+    is_eye = blind_key == "bl_eye" or "the eye" in blind_name
+    is_mouth = blind_key == "bl_mouth" or "the mouth" in blind_name
+
     money = int(state.get("money", 0))
     played_history = played_hand_types or []
+    joker_keys = {j["key"] for j in state.get("jokers", {}).get("cards", [])}
 
     target_total = _get_target_score(state)
     current_chips = float(state.get("round", {}).get("chips", 0))
@@ -93,17 +174,15 @@ def choose_hand_or_discard(
     remaining_deck = state.get("remaining_deck", [])
 
     # Cerulean Bell: track forced-selected card indices
-    forced_indices = {i for i, c in enumerate(hand_cards) if c.get("forced")}
+    forced_indices = {i for i, c in enumerate(hand_cards) if _is_card_forced(c)}
 
-    # 1. Greedy Best-First Search over all 1..5 card plays
+    # 1. Greedy Best-First Search over valid 1..5 card plays
     best_play_indices: list[int] = list(forced_indices) if forced_indices else [0]
     best_play_score = -1.0
     best_play_utility = -1e18
 
     all_indices = list(range(n_hand))
-    valid_play_sizes = (
-        [5] if (blind_key == "bl_psychic" and n_hand >= 5) else list(range(1, min(5, n_hand) + 1))
-    )
+    valid_play_sizes = [5] if (is_psychic and n_hand >= 5) else list(range(1, min(5, n_hand) + 1))
 
     for k in valid_play_sizes:
         for combo in itertools.combinations(all_indices, k):
@@ -182,7 +261,7 @@ def choose_hand_or_discard(
                 sim_best = 0.0
                 sim_n = len(sim_hand)
                 check_sizes = [min(5, sim_n)] if sim_n >= 5 else [sim_n]
-                if blind_key != "bl_psychic" and sim_n > 2 and 2 not in check_sizes:
+                if not is_psychic and sim_n > 2 and 2 not in check_sizes:
                     check_sizes.append(2)
                 for sz in check_sizes:
                     for p_idx in itertools.combinations(range(sim_n), sz):
@@ -190,11 +269,11 @@ def choose_hand_or_discard(
                         p_cards = [sim_hand[idx] for idx in p_idx]
                         h_cards = [sim_hand[idx] for idx in range(sim_n) if idx not in p_set]
                         sc = estimate_hand_score(p_cards, h_cards, state)
-                        if blind_key in ("bl_eye", "bl_mouth"):
+                        if is_eye or is_mouth:
                             ht = evaluate_poker_hand(p_cards, joker_keys)[0]
-                            if blind_key == "bl_eye" and ht in played_history:
+                            if is_eye and ht in played_history:
                                 sc = 0.0
-                            elif blind_key == "bl_mouth" and played_history and ht != played_history[0]:
+                            elif is_mouth and played_history and ht != played_history[0]:
                                 sc = 0.0
                         if sc > sim_best:
                             sim_best = sc
@@ -231,11 +310,14 @@ def run_shop_hill_climbing(
 ) -> dict:
     """
     Hill-Climbing local search in the SHOP state.
-    Evaluates all legal single-step neighbors (buy card/voucher/pack, sell joker, reroll, leave)
-    and executes the highest-improving step until a local optimum is reached.
+    Recovers cleanly if a shop RPC (e.g., $0 Coupon Tag buy) stalls or fails.
     """
     raw_state = None
-    max_steps = 12  # Safety bound against infinite reroll loops
+    max_steps = 12
+    failed_card_indices: set[int] = set()
+    failed_voucher_indices: set[int] = set()
+    failed_pack_indices: set[int] = set()
+    reroll_failed = False
 
     for _ in range(max_steps):
         money = state.get("money", 0)
@@ -254,13 +336,17 @@ def run_shop_hill_climbing(
         best_val = current_val
         best_action: tuple[str, int | None] = ("leave", None)
 
-        # Neighbor 1: Buy any affordable card in shop (Joker, Planet, Tarot, Spectral, or Playing Card)
+        # Neighbor 1: Buy any affordable card in shop
         for i, item in enumerate(shop_cards):
+            if i in failed_card_indices:
+                continue
             cost = _cost_field(item, "buy", 999)
             if cost > money:
                 continue
 
             item_set = item.get("set", "")
+            if item_set == "BOOSTER":
+                continue
             is_negative = _mod_field(item, "edition") == "NEGATIVE"
 
             if item_set == "JOKER" and len(jokers) >= joker_limit and not is_negative:
@@ -278,6 +364,8 @@ def run_shop_hill_climbing(
 
         # Neighbor 2: Buy a Voucher
         for i, v in enumerate(vouchers):
+            if i in failed_voucher_indices:
+                continue
             cost = _cost_field(v, "buy", 999)
             if cost <= money:
                 bonus = score_shop_card(v, weights, ante_num)
@@ -288,6 +376,8 @@ def run_shop_hill_climbing(
 
         # Neighbor 3: Buy a Booster Pack
         for i, p in enumerate(packs):
+            if i in failed_pack_indices:
+                continue
             cost = _cost_field(p, "buy", 999)
             if cost <= money:
                 bonus = score_shop_card(p, weights, ante_num)
@@ -296,7 +386,7 @@ def run_shop_hill_climbing(
                     best_val = new_val
                     best_action = ("buy_pack", i)
 
-        # Neighbor 4: Sell a non-eternal Joker (useful to free a slot or hit interest threshold)
+        # Neighbor 4: Sell a non-eternal Joker
         for i, j in enumerate(jokers):
             if _mod_field(j, "eternal", False):
                 continue
@@ -308,7 +398,7 @@ def run_shop_hill_climbing(
                 best_action = ("sell_joker", i)
 
         # Neighbor 5: Reroll the shop
-        if money >= reroll_cost:
+        if not reroll_failed and money >= reroll_cost:
             post_reroll_cash = money - reroll_cost
             if post_reroll_cash >= 6:
                 expected_gain = weights["w_reroll_prior"] * (0.6 if len(jokers) < joker_limit else 0.25)
@@ -334,17 +424,35 @@ def run_shop_hill_climbing(
         if decision_log is not None:
             decision_log.append(("SHOP", act_type, idx))
 
-        if act_type == "buy_card":
-            raw_state = client.rpc("buy", {"card": idx})
-        elif act_type == "buy_voucher":
-            raw_state = client.rpc("buy", {"voucher": idx})
-        elif act_type == "buy_pack":
-            raw_state = client.rpc("buy", {"pack": idx})
-            return raw_state
-        elif act_type == "sell_joker":
-            raw_state = client.rpc("sell", {"joker": idx})
-        elif act_type == "reroll":
-            raw_state = client.rpc("reroll")
+        try:
+            if act_type == "buy_card":
+                raw_state = client.rpc("buy", {"card": idx})
+                failed_card_indices.clear()
+            elif act_type == "buy_voucher":
+                raw_state = client.rpc("buy", {"voucher": idx})
+                failed_voucher_indices.clear()
+            elif act_type == "buy_pack":
+                raw_state = client.rpc("buy", {"pack": idx})
+                return raw_state
+            elif act_type == "sell_joker":
+                raw_state = client.rpc("sell", {"joker": idx})
+            elif act_type == "reroll":
+                raw_state = client.rpc("reroll")
+                failed_card_indices.clear()
+        except Exception as exc:
+            if verbose:
+                print(f"    [SHOP] Action {act_type} (idx={idx}) stalled/failed ({exc}); skipping item...")
+            if act_type == "buy_card" and idx is not None:
+                failed_card_indices.add(idx)
+            elif act_type == "buy_voucher" and idx is not None:
+                failed_voucher_indices.add(idx)
+            elif act_type == "buy_pack" and idx is not None:
+                failed_pack_indices.add(idx)
+            elif act_type == "reroll":
+                reroll_failed = True
+            raw_state = client.rpc("gamestate")
+            state = client.get_public_state(raw_state)
+            continue
 
         state = client.get_public_state(raw_state)
 
@@ -360,15 +468,22 @@ def run_shop_hill_climbing(
                     print(f"    [SHOP] Using consumable [{c_set}: {c_key}]")
                 if decision_log is not None:
                     decision_log.append(("USE_CONSUMABLE", c_key))
-                raw_state = client.rpc("use", {"consumable": c_idx})
-                state = client.get_public_state(raw_state)
+                try:
+                    raw_state = client.rpc("use", {"consumable": c_idx})
+                    state = client.get_public_state(raw_state)
+                except Exception as exc:
+                    if verbose:
+                        print(f"    [SHOP] Postponing consumable {c_key} ({exc})")
                 break
 
     # Optimize Joker order before leaving the shop
     jokers_final = state.get("jokers", {}).get("cards", [])
     optimal_order = get_optimal_joker_order(jokers_final)
     if optimal_order != list(range(len(jokers_final))) and len(jokers_final) > 1:
-        raw_state = client.rpc("rearrange", {"jokers": optimal_order})
+        try:
+            raw_state = client.rpc("rearrange", {"jokers": optimal_order})
+        except Exception:
+            pass
 
     if decision_log is not None:
         decision_log.append(("SHOP", "next_round"))
@@ -415,7 +530,6 @@ def handle_booster_pack(
             best_score = sc
             best_idx = i
 
-    # Change 2: Fallback guard if every card in the pack was skipped/unplayable (e.g. empty hand)
     if best_score < 0:
         if verbose:
             print("    [PACK] No valid playable pack card -> skip")
@@ -436,10 +550,9 @@ def handle_booster_pack(
     params: dict = {"card": best_idx}
     if chosen_key in CONSUMABLE_TARGET_COUNTS:
         needed = min(CONSUMABLE_TARGET_COUNTS[chosen_key], len(hand_cards))
-        # Change 1: Destroy lowest-rank cards; buff/copy highest-rank cards
         ranked = sorted(
             range(len(hand_cards)),
-            key=lambda idx: _card_rank(hand_cards[idx]),
+            key=lambda idx: RANK_ORDER.get(_card_rank(hand_cards[idx]), 0),
             reverse=(chosen_key not in DESTROY_TARGET_CARDS),
         )
         params["targets"] = sorted(ranked[:needed])
@@ -448,49 +561,9 @@ def handle_booster_pack(
         print(f"    [PACK] Picked {chosen_key} (params={params})")
     if decision_log is not None:
         decision_log.append(("PACK_PICK", chosen_key, params))
-    return client.rpc("pack", params)
-
-def apply_boss_constraints(
-    blind: dict,
-    hand_cards: list[dict],
-    play_indices: tuple[int, ...],
-    hand_type: str,
-    raw_score: float,
-    money: int,
-    played_hand_types: list[str],
-    most_played_hand: str | None = None,
-) -> float:
-    """
-    Adjusts or invalidates a candidate play's score based on the active Boss Blind.
-    Returns -1.0 if the play is illegal/unscored under the Boss Blind rule.
-    """
-    blind_key = blind.get("key", "")
-
-    # 1. Cerulean Bell: forced card MUST be included in the played cards
-    for idx, card in enumerate(hand_cards):
-        if card.get("forced") and idx not in play_indices:
-            return -1.0
-
-    # 2. The Psychic: must play 5 cards (unless hand has fewer than 5 cards total)
-    if blind_key == "bl_psychic" and len(hand_cards) >= 5 and len(play_indices) != 5:
-        return -1.0
-
-    # 3. The Eye: no repeat hand types this round
-    if blind_key == "bl_eye" and hand_type in played_hand_types:
-        return -1.0
-
-    # 4. The Mouth: only 1 hand type allowed this round
-    if blind_key == "bl_mouth" and played_hand_types and hand_type != played_hand_types[0]:
-        return -1.0
-
-    adjusted = raw_score
-
-    # 5. The Tooth: lose $1 per card played (penalize slightly when score already clears blind)
-    if blind_key == "bl_tooth":
-        adjusted -= len(play_indices) * 15.0
-
-    # 6. The Ox: playing most-played hand resets money to $0
-    if blind_key == "bl_ox" and most_played_hand and hand_type == most_played_hand and money > 0:
-        adjusted -= money * 25.0
-
-    return adjusted
+    try:
+        return client.rpc("pack", params)
+    except Exception as exc:
+        if verbose:
+            print(f"    [PACK] Pack pick failed ({exc}) -> skipping pack")
+        return client.rpc("pack", {"skip": True})
