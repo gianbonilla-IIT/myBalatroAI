@@ -9,7 +9,7 @@ import os
 import csv
 import json
 import time
-import requests
+import requests  # type: ignore[import-untyped]
 import random
 import string
 
@@ -28,15 +28,15 @@ from search import (
     run_shop_hill_climbing,
 )
 
-def generate_random_seed() -> str:
-    # Balatro seeds use 8 uppercase alphanumeric characters (excluding 0/O or standard A-Z0-9)
-    alphabet = "123456789ABCDEFGHIJKLMNPQRSTUVWXYZ"
-    return "".join(random.choices(alphabet, k=8))
-
 RESULTS_DIR = "results"
 SUMMARIES_DIR = os.path.join(RESULTS_DIR, "summaries")
 RUNS_DIR = os.path.join(RESULTS_DIR, "runs")
 DECISIONS_DIR = os.path.join(RESULTS_DIR, "decisions")
+
+def generate_random_seed() -> str:
+    # Balatro seeds use 8 uppercase alphanumeric characters (excluding 0/O or standard A-Z0-9)
+    alphabet = "123456789ABCDEFGHIJKLMNPQRSTUVWXYZ"
+    return "".join(random.choices(alphabet, k=8))
 
 def run_single_episode(
     client: BalatroClient,
