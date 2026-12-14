@@ -50,14 +50,6 @@ def _card_value(card: dict) -> dict:
     return val if isinstance(val, dict) else {}
 
 
-def _card_rank(card: dict) -> str:
-    return _card_value(card).get("rank", "")
-
-
-def _card_suit(card: dict) -> str:
-    return _card_value(card).get("suit", "")
-
-
 def _enhancement(card: dict) -> str | None:
     return _modifier(card).get("enhancement")
 

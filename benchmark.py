@@ -249,6 +249,8 @@ def evaluate_weights(
     total_blinds = 0
     total_score = 0
 
+    summary = {}
+
     print(f"\n=== Benchmarking '{label}' over {num_runs} runs ===")
     for run_idx in range(1, num_runs + 1):
         try:
@@ -293,18 +295,18 @@ def evaluate_weights(
             "avg_final_score": round(total_score / completed_count, 2),
             "weights": weights,
         }
-    
+
         summary_file = out_path / f"{label}_summary_{timestamp}.json"
         with open(summary_file, "w", encoding="utf-8") as f:
             json.dump(summary, f, indent=2)
-    
+
         csv_file = out_path / f"{label}_runs_{timestamp}.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(["run", "won", "ante_num", "blinds_cleared", "final_score", "duration_sec"])
             for idx, r in enumerate(runs, start=1):
                 writer.writerow([idx, r["won"], r["ante_num"], r["blinds_cleared"], r["final_score"], r["duration_sec"]])
-    
+
         if log_decisions:
             logs_file = out_path / f"{label}_decisions_{timestamp}.json"
             with open(logs_file, "w", encoding="utf-8") as f:
@@ -316,10 +318,10 @@ def evaluate_weights(
 
     print(
         f"\n--- Summary ({label}) ---\n"
-        f"Win Rate (Ante 8): {summary['win_rate_pct']}% ({wins}/{len(runs)})\n"
-        f"Avg Ante Reached:  {summary['avg_ante']}\n"
-        f"Avg Blinds Cleared:{summary['avg_blinds_cleared']} / 24\n"
-        f"Avg Final Score:   {summary['avg_final_score']:,.0f}\n"
+        f"Win Rate (Ante 8): {summary.get('win_rate_pct', 0.0)}% ({wins}/{len(runs)})\n"
+        f"Avg Ante Reached:  {summary.get('avg_ante', 0.0)}\n"
+        f"Avg Blinds Cleared:{summary.get('avg_blinds_cleared', 0.0)} / 24\n"
+        f"Avg Final Score:   {summary.get('avg_final_score', 0.0):,.0f}\n"
         f"Saved results to:  {out_path.resolve()}\n"
     )
     return summary

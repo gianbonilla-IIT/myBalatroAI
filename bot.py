@@ -56,7 +56,7 @@ def play_episode(client: BalatroClient, weights: dict, log_decisions: bool = Fal
         elif phase == "SHOP":
             raw = run_shop_hill_climbing(client, state, weights, decision_log if log_decisions else None)
 
-        elif phase == "SMODS_BOOSTER_OPENED":
+        elif "BOOSTER" in phase or "PACK" in phase:
             raw = handle_booster_pack(client, state, weights, decision_log if log_decisions else None)
 
         else:

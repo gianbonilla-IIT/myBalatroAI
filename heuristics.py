@@ -1,4 +1,3 @@
-from scoring import _edition
 from collections import Counter
 from scoring import RANK_ORDER, _edition, _enhancement, _seal, _card_rank, _card_suit
 
