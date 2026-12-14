@@ -8,7 +8,9 @@ from scoring import (
     _enhancement,
     _card_rank,
 )
+
 from heuristics import (
+    SUIT_TAROT_MAP,
     evaluate_build,
     score_joker,
     score_shop_card,
@@ -651,7 +653,35 @@ def run_shop_hill_climbing(
         print("    [SHOP] Leaving shop -> next_round")
     return client.rpc("next_round")
 
+def _select_consumable_targets(consumable_key: str, hand_cards: list[dict]) -> list[int]:
+    """Pick the best 0-based hand indices for a targeted Tarot/Spectral card."""
+    needed = min(CONSUMABLE_TARGET_COUNTS[consumable_key], len(hand_cards))
+    all_indices = list(range(len(hand_cards)))
 
+    # For suit-changing Tarots, prioritize cards NOT already matching the target suit
+    if consumable_key in SUIT_TAROT_MAP:
+        target_suit = SUIT_TAROT_MAP[consumable_key]
+        off_suit = [
+            i for i in all_indices
+            if hand_cards[i].get("value", {}).get("suit") != target_suit
+        ]
+        pool = off_suit if len(off_suit) >= needed else all_indices
+    elif consumable_key not in DESTROY_TARGET_CARDS and consumable_key not in ("c_death", "c_strength"):
+        # Prefer unenhanced cards when applying Glass/Steel/Mult/Bonus enhancements
+        unenhanced = [
+            i for i in all_indices
+            if not (isinstance(hand_cards[i].get("modifier"), dict) and hand_cards[i]["modifier"].get("enhancement"))
+        ]
+        pool = unenhanced if len(unenhanced) >= needed else all_indices
+    else:
+        pool = all_indices
+
+    ranked = sorted(
+        pool,
+        key=lambda idx: RANK_ORDER.get(_card_rank(hand_cards[idx]), 0),
+        reverse=(consumable_key not in DESTROY_TARGET_CARDS),
+    )
+    return sorted(ranked[:needed])
 def handle_booster_pack(
     client: BalatroClient,
     state: dict,
@@ -748,13 +778,7 @@ def handle_booster_pack(
 
     params: dict = {"card": best_idx}
     if chosen_key in CONSUMABLE_TARGET_COUNTS:
-        needed = min(CONSUMABLE_TARGET_COUNTS[chosen_key], len(hand_cards))
-        ranked = sorted(
-            range(len(hand_cards)),
-            key=lambda idx: RANK_ORDER.get(_card_rank(hand_cards[idx]), 0),
-            reverse=(chosen_key not in DESTROY_TARGET_CARDS),
-        )
-        params["targets"] = sorted(ranked[:needed])
+        params["targets"] = _select_consumable_targets(chosen_key, hand_cards)
 
     if verbose:
         print(f"    [PACK] Picked {chosen_key} (params={params})")

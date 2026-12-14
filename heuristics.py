@@ -189,6 +189,48 @@ PLANET_TO_HAND = {
 
 SECRET_OR_LONGSHOT_HANDS = {"Straight Flush", "Five of a Kind", "Flush House", "Flush Five"}
 
+SUIT_TAROT_MAP = {
+    "c_star": "D",   # Diamonds
+    "c_moon": "C",   # Clubs
+    "c_sun": "H",    # Hearts
+    "c_world": "S",  # Spades
+}
+
+
+def get_dominant_suit(state: dict) -> tuple[str | None, int]:
+    """
+    Inspect hand + remaining deck to find the dominant suit for deck-fixing.
+    Returns (dominant_suit_code, off_suit_cards_in_hand) if the deck is leaning
+    toward a suit (or on a Flush build); otherwise returns (None, 0).
+    """
+    hand_cards = state.get("hand", {}).get("cards", [])
+    all_cards = hand_cards + state.get("remaining_deck", [])
+    if not all_cards:
+        return None, 0
+
+    suit_counts = Counter(
+        c.get("value", {}).get("suit", "")
+        for c in all_cards
+        if c.get("value", {}).get("suit")
+    )
+    if not suit_counts:
+        return None, 0
+
+    ranked_suits = suit_counts.most_common()
+    top_suit, top_count = ranked_suits[0]
+    second_count = ranked_suits[1][1] if len(ranked_suits) > 1 else 0
+
+    # Consider deck-fixing worthwhile if one suit leads by >= 2 cards (or >= 14 total)
+    # or if we are actively running a Flush build
+    is_flush_build = get_preferred_hand_archetype(state) == "Flush"
+    if top_count >= 14 or (top_count - second_count) >= 2 or (is_flush_build and top_count >= second_count):
+        off_suit_in_hand = sum(
+            1 for c in hand_cards
+            if c.get("value", {}).get("suit") and c.get("value", {}).get("suit") != top_suit
+        )
+        return top_suit, off_suit_in_hand
+
+    return None, 0
 
 def score_shop_card(
     item: dict,
@@ -228,9 +270,61 @@ def score_shop_card(
         return base * (1.05 + play_bonus + lvl_bonus)
 
     if card_set == "TAROT":
+        base = weights["w_tarot"]
+
+        # 1. Enhancement Tarots: Glass > Steel > Mult > Bonus Chips > others
+        if key == "c_justice":      # Glass (X2 Mult on score)
+            return base * 2.1
+        if key == "c_chariot":      # Steel (X1.5 Mult held in hand)
+            return base * 1.85
+        if key == "c_empress":      # Mult (+4 Mult x2 cards)
+            return base * 1.55
+        if key == "c_heirophant":   # Bonus (+30 Chips x2 cards)
+            return base * 1.35
+        if key in ("c_magician", "c_lovers", "c_devil", "c_tower"):
+            return base * 1.1
+
+        # 2. Deck-thinning / rank-fixing Tarots
+        if key in ("c_hanged_man", "c_death"):
+            return base * 1.75
+        if key == "c_strength":
+            return base * 1.2
+
+        # 3. Suit-changing Tarots: only valuable if converting toward our dominant suit
+        if key in SUIT_TAROT_MAP:
+            if state is None:
+                return base * 0.4
+            target_suit = SUIT_TAROT_MAP[key]
+            dom_suit, off_suit_in_hand = get_dominant_suit(state)
+            if dom_suit == target_suit and off_suit_in_hand >= 2:
+                return base * 1.5
+            return base * 0.15  # Ignore / skip non-dominant suit changers
+
+        # 4. Money Tarots: highest priority when strapped for cash
         if key in ("c_hermit", "c_temperance"):
-            return weights["w_tarot"] * 2.2
-        return weights["w_tarot"]
+            money = int(state.get("money", 10)) if state is not None else 10
+            if key == "c_temperance" and state is not None:
+                jokers = state.get("jokers", {}).get("cards", [])
+                payout = min(50, sum(
+                    j.get("cost", {}).get("sell", 0) if isinstance(j.get("cost"), dict) else 0
+                    for j in jokers
+                ))
+            else:
+                payout = min(20, max(0, money))
+
+            if money <= 8:
+                return base * 2.6
+            if money < 15:
+                return base * 2.1
+            if money < 25 and payout >= 8:
+                return base * 1.6
+            return base * 0.85
+
+        # 5. Generator / random Tarots (Fool, Emperor, High Priestess, Judgement, Wheel)
+        if key in ("c_fool", "c_judgement", "c_wheel_of_fortune"):
+            return base * 1.25
+        return base
+    
     if card_set == "SPECTRAL":
         if key in ("c_soul", "c_black_hole", "c_immolate"):
             return weights["w_tarot"] * 2.5
