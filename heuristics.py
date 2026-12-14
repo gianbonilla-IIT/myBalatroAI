@@ -1,4 +1,5 @@
 from scoring import _edition
+from collections import Counter
 
 # Baseline hand-crafted weights (Chromosome 0)
 BASE_WEIGHTS = {
@@ -286,3 +287,67 @@ def get_optimal_joker_order(jokers: list[dict]) -> list[int]:
         return 2
 
     return sorted(range(n), key=priority)
+
+def get_preferred_hand_archetype(state: dict) -> str:
+    """
+    Determine the primary poker hand the current build wants to hunt/play:
+      - Respects explicit Joker synergies first.
+      - Only prefers Five of a Kind / Flush House / Flush Five when the deck is actually fixed
+        (enough duplicate ranks or identical rank+suit copies to draw them reliably).
+      - Never chases low-probability Straight Flushes via discard bias (plays them only if already dealt).
+      - Uses the highest leveled-up practical hand (level >= 2), defaulting to 'Flush' on neutral builds.
+    """
+    hands_info = state.get("hands", {})
+    joker_keys = {j.get("key", "") for j in state.get("jokers", {}).get("cards", [])}
+
+    # Combine visible hand + remaining deck to inspect actual deck fixing
+    all_cards = state.get("hand", {}).get("cards", []) + state.get("remaining_deck", [])
+    rank_counts = Counter(
+        c.get("value", {}).get("rank", "")
+        for c in all_cards
+        if c.get("value", {}).get("rank")
+    )
+    rank_suit_counts = Counter(
+        (c.get("value", {}).get("rank", ""), c.get("value", {}).get("suit", ""))
+        for c in all_cards
+        if c.get("value", {}).get("rank") and c.get("value", {}).get("suit")
+    )
+    max_same_rank = max(rank_counts.values(), default=0)
+    max_same_rank_suit = max(rank_suit_counts.values(), default=0)
+
+    # 1. Deck-fixed secret hands (Death / Cryptid / DNA / Suit Tarot fixing)
+    if max_same_rank_suit >= 8:
+        return "Flush Five"
+    if max_same_rank >= 7:
+        return "Five of a Kind"
+
+    # 2. Explicit Joker-driven archetypes
+    if joker_keys & {
+        "j_tribe", "j_droll", "j_crafty", "j_lusty_joker", "j_greedy_joker",
+        "j_wrathful_joker", "j_gluttenous_joker", "j_bloodstone", "j_arrowhead",
+        "j_onyx_agate", "j_rough_gem", "j_smeared",
+    }:
+        return "Flush"
+    if joker_keys & {"j_order", "j_crazy", "j_devious", "j_runner", "j_shortcut"}:
+        return "Straight"
+    if joker_keys & {"j_trousers", "j_mad", "j_clever"}:
+        return "Two Pair"
+    if joker_keys & {"j_trio", "j_zany", "j_wily"}:
+        return "Three of a Kind"
+    if joker_keys & {"j_duo", "j_jolly", "j_sly"}:
+        return "Pair"
+
+    # 3. Highest leveled-up practical hand (never chase Straight Flush unless already dealt)
+    practical_hands = ("Flush", "Full House", "Straight", "Three of a Kind", "Two Pair", "Pair", "High Card")
+    best_hand = "Flush"
+    best_power = -1.0
+    for h_name in practical_hands:
+        info = hands_info.get(h_name, {})
+        lvl = int(info.get("level", 1))
+        if lvl >= 2:
+            power = float(info.get("chips", 10)) * float(info.get("mult", 1)) * (1.0 + 0.15 * lvl)
+            if power > best_power:
+                best_power = power
+                best_hand = h_name
+
+    return best_hand

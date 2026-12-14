@@ -13,6 +13,7 @@ from heuristics import (
     score_joker,
     score_shop_card,
     get_optimal_joker_order,
+    get_preferred_hand_archetype,
 )
 
 # Tarot/Spectral cards that require target cards from hand
@@ -138,23 +139,109 @@ def apply_boss_constraints(
 
     return adjusted
 
+def _generate_smart_discard_combos(
+    hand_cards: list[dict],
+    discardable_indices: list[int],
+    forced_indices: set[int],
+    max_draw: int,
+    preferred_hand: str,
+) -> list[tuple[int, ...]]:
+    """
+    Build a deterministic, draw-aware list of candidate discard combinations
+    so flush draws, full house draws, and straight draws are never lost to random sampling.
+    """
+    candidates: list[tuple[int, ...]] = []
+    seen: set[tuple[int, ...]] = set()
+    discardable_set = set(discardable_indices)
+
+    def _add_keep_set(keep_indices: set[int]) -> None:
+        to_discard = tuple(sorted(
+            i for i in discardable_indices
+            if i not in keep_indices or i in forced_indices
+        ))
+        if 1 <= len(to_discard) <= max_draw and forced_indices.issubset(set(to_discard)):
+            if to_discard not in seen:
+                seen.add(to_discard)
+                candidates.append(to_discard)
+
+    # 1. Flush draws: for each suit with >= 3 cards, keep all cards of that suit and dump off-suit cards
+    by_suit: dict[str, list[int]] = {}
+    for idx, c in enumerate(hand_cards):
+        suit = c.get("value", {}).get("suit", "")
+        if suit:
+            by_suit.setdefault(suit, []).append(idx)
+    for suit, idxs in sorted(by_suit.items(), key=lambda kv: len(kv[1]), reverse=True):
+        if len(idxs) >= 3:
+            _add_keep_set(set(idxs))
+
+    # 2. Full House / Trips draws: keep pairs & three-of-a-kinds, dump unmatched kickers
+    by_rank: dict[str, list[int]] = {}
+    for idx, c in enumerate(hand_cards):
+        rank = _card_rank(c)
+        if rank:
+            by_rank.setdefault(rank, []).append(idx)
+    paired_indices = {idx for idxs in by_rank.values() if len(idxs) >= 2 for idx in idxs}
+    if paired_indices:
+        _add_keep_set(paired_indices)
+        # Also test keeping only the single highest pair/trips + highest kicker
+        top_groups = sorted(
+            [idxs for idxs in by_rank.values() if len(idxs) >= 2],
+            key=lambda g: (len(g), RANK_ORDER.get(_card_rank(hand_cards[g[0]]), 0)),
+            reverse=True,
+        )
+        if top_groups:
+            _add_keep_set(set(top_groups[0]))
+
+    # 3. Straight draws: keep connected rank runs of 3-4 cards
+    ranked_cards = sorted(
+        [(RANK_ORDER.get(_card_rank(c), 0), idx) for idx, c in enumerate(hand_cards)],
+        reverse=True,
+    )
+    for i in range(len(ranked_cards)):
+        run_idxs = {ranked_cards[i][1]}
+        last_r = ranked_cards[i][0]
+        for j in range(i + 1, len(ranked_cards)):
+            r = ranked_cards[j][0]
+            if 1 <= last_r - r <= 2 and len(run_idxs) < 4:
+                run_idxs.add(ranked_cards[j][1])
+                last_r = r
+        if len(run_idxs) >= 3:
+            _add_keep_set(run_idxs)
+
+    # 4. Fill remaining budget (up to 16 combos) by discarding lowest-rank cards
+    lowest_first = sorted(
+        discardable_indices,
+        key=lambda idx: RANK_ORDER.get(_card_rank(hand_cards[idx]), 0),
+    )
+    for k in range(1, max_draw + 1):
+        for combo in itertools.combinations(lowest_first[: min(len(lowest_first), 6)], k):
+            c_sorted = tuple(sorted(combo))
+            if forced_indices.issubset(set(c_sorted)) and c_sorted not in seen and set(c_sorted).issubset(discardable_set):
+                seen.add(c_sorted)
+                candidates.append(c_sorted)
+                if len(candidates) >= 16:
+                    return candidates
+
+    return candidates[:16]
+
 
 def choose_hand_or_discard(
     state: dict,
     weights: dict,
-    mc_samples: int = 12,
+    mc_samples: int = 16,
     played_hand_types: list[str] | None = None,
     most_played_hand: str | None = None,
 ) -> tuple[str, list[int]]:
     """
-    Combine Greedy Best-First Search (for playing hands) with 1-ply Depth-Limited Search
-    (for discarding) while enforcing active Boss Blind rules.
+    Combine Greedy Best-First Search (for playing hands) with draw-aware 1-ply
+    Monte Carlo Search (for discarding) while enforcing active Boss Blind rules.
     """
     hand_cards = state.get("hand", {}).get("cards", [])
     n_hand = len(hand_cards)
     if n_hand == 0:
         return "play", []
 
+    ante_num = int(state.get("ante_num", 1))
     blind = _get_current_blind(state)
     blind_key = blind.get("key", "")
     blind_name = blind.get("name", "").lower()
@@ -165,6 +252,7 @@ def choose_hand_or_discard(
     money = int(state.get("money", 0))
     played_history = played_hand_types or []
     joker_keys = {j["key"] for j in state.get("jokers", {}).get("cards", [])}
+    preferred_hand = get_preferred_hand_archetype(state)
 
     target_total = _get_target_score(state)
     current_chips = float(state.get("round", {}).get("chips", 0))
@@ -181,6 +269,7 @@ def choose_hand_or_discard(
     best_play_indices: list[int] = list(forced_indices) if forced_indices else [0]
     best_play_score = -1.0
     best_play_utility = -1e18
+    best_play_type = "High Card"
 
     all_indices = list(range(n_hand))
     valid_play_sizes = [5] if (is_psychic and n_hand >= 5) else list(range(1, min(5, n_hand) + 1))
@@ -210,14 +299,17 @@ def choose_hand_or_discard(
                 continue
 
             penalty = _held_card_retention_penalty(held, played, chips_needed, constrained_score)
-            utility = constrained_score - penalty
+            # Slight tie-breaker toward the build's target hand when scores are close
+            archetype_bonus = (constrained_score * 0.08) if hand_type == preferred_hand else 0.0
+            utility = constrained_score + archetype_bonus - penalty
 
             if utility > best_play_utility:
                 best_play_utility = utility
                 best_play_score = constrained_score
                 best_play_indices = list(combo)
+                best_play_type = hand_type
 
-    # Fallback if every play was blocked (e.g., The Eye/Mouth with no valid hand type left)
+    # Fallback if every play was blocked
     if best_play_score < 0:
         fallback_k = min(5, n_hand)
         fallback = list(forced_indices) + [i for i in all_indices if i not in forced_indices]
@@ -228,11 +320,13 @@ def choose_hand_or_discard(
     if best_play_score >= chips_needed or discards_left <= 0 or len(remaining_deck) == 0:
         return "play", sorted(best_play_indices)
 
-    # 2. 1-Ply Depth-Limited Search over candidate discards (1..5 cards)
+    # 2. Draw-Aware 1-Ply Search over candidate discards (Flush / Full House / Straight / Lowest)
     best_play_set = set(best_play_indices)
-    discardable_indices = [i for i in all_indices if i not in best_play_set or i in forced_indices]
-    if len(discardable_indices) == 0 or best_play_score < chips_needed * 0.35:
+    # Allow discarding parts of a weak Two Pair / Pair when hunting a 1-hand Flush/Full House/Straight
+    if best_play_score < chips_needed:
         discardable_indices = all_indices
+    else:
+        discardable_indices = [i for i in all_indices if i not in best_play_set or i in forced_indices]
 
     best_discard_indices: list[int] | None = None
     best_discard_ev = best_play_score
@@ -242,49 +336,71 @@ def choose_hand_or_discard(
         return "play", sorted(best_play_indices)
 
     drawn_pools = [random.sample(remaining_deck, max_draw) for _ in range(mc_samples)]
+    candidate_discards = _generate_smart_discard_combos(
+        hand_cards=hand_cards,
+        discardable_indices=discardable_indices,
+        forced_indices=forced_indices,
+        max_draw=max_draw,
+        preferred_hand=preferred_hand,
+    )
 
-    for k in range(1, max_draw + 1):
-        combos = list(itertools.combinations(discardable_indices, k))
-        if forced_indices:
-            combos = [c for c in combos if forced_indices.issubset(set(c))]
-        if not combos:
-            continue
-        if len(combos) > 12:
-            combos = random.sample(combos, 12)
+    for d_combo in candidate_discards:
+        k = len(d_combo)
+        d_set = set(d_combo)
+        kept_cards = [hand_cards[i] for i in all_indices if i not in d_set]
 
-        for d_combo in combos:
-            d_set = set(d_combo)
-            kept_cards = [hand_cards[i] for i in all_indices if i not in d_set]
+        total_next_best = 0.0
+        one_shot_hits = 0
+        preferred_hits = 0
 
-            total_next_best = 0.0
-            for pool in drawn_pools:
-                sim_hand = kept_cards + pool[:k]
-                sim_best = 0.0
-                sim_n = len(sim_hand)
-                check_sizes = [min(5, sim_n)] if sim_n >= 5 else [sim_n]
-                if not is_psychic and sim_n > 2 and 2 not in check_sizes:
-                    check_sizes.append(2)
-                for sz in check_sizes:
-                    for p_idx in itertools.combinations(range(sim_n), sz):
-                        p_set = set(p_idx)
-                        p_cards = [sim_hand[idx] for idx in p_idx]
-                        h_cards = [sim_hand[idx] for idx in range(sim_n) if idx not in p_set]
-                        sc = estimate_hand_score(p_cards, h_cards, state)
-                        if is_eye or is_mouth:
-                            ht = evaluate_poker_hand(p_cards, joker_keys)[0]
-                            if is_eye and ht in played_history:
-                                sc = 0.0
-                            elif is_mouth and played_history and ht != played_history[0]:
-                                sc = 0.0
-                        if sc > sim_best:
-                            sim_best = sc
-                total_next_best += sim_best
+        for pool in drawn_pools:
+            sim_hand = kept_cards + pool[:k]
+            sim_best = 0.0
+            sim_best_type = "High Card"
+            sim_n = len(sim_hand)
+            check_sizes = [min(5, sim_n)] if sim_n >= 5 else [sim_n]
+            if not is_psychic and sim_n > 2 and 2 not in check_sizes:
+                check_sizes.append(2)
+            for sz in check_sizes:
+                for p_idx in itertools.combinations(range(sim_n), sz):
+                    p_set = set(p_idx)
+                    p_cards = [sim_hand[idx] for idx in p_idx]
+                    h_cards = [sim_hand[idx] for idx in range(sim_n) if idx not in p_set]
+                    sc = estimate_hand_score(p_cards, h_cards, state)
+                    ht = evaluate_poker_hand(p_cards, joker_keys)[0]
+                    if is_eye and ht in played_history:
+                        sc = 0.0
+                    elif is_mouth and played_history and ht != played_history[0]:
+                        sc = 0.0
+                    if sc > sim_best:
+                        sim_best = sc
+                        sim_best_type = ht
 
-            expected_next_score = (total_next_best / mc_samples) * weights["w_discard_bias"]
+            total_next_best += sim_best
+            if sim_best >= chips_needed:
+                one_shot_hits += 1
+            if sim_best_type == preferred_hand or (
+                ante_num == 1 and sim_best_type in ("Flush", "Full House", "Straight")
+            ):
+                preferred_hits += 1
 
-            if expected_next_score > best_discard_ev and (expected_next_score >= chips_needed or hands_left > 1):
-                best_discard_ev = expected_next_score
-                best_discard_indices = list(d_combo)
+        mean_next = total_next_best / mc_samples
+        one_shot_rate = one_shot_hits / mc_samples
+        preferred_rate = preferred_hits / mc_samples
+
+        # Boost discard EV when drawing toward a 1-hand blind clear (especially Ante 1) or our target hand
+        one_shot_bonus = (chips_needed * 0.35 * one_shot_rate) if (ante_num == 1 or hands_left >= 2) else 0.0
+        target_hand_bonus = (mean_next * 0.15 * preferred_rate)
+        expected_next_score = (mean_next + one_shot_bonus + target_hand_bonus) * weights["w_discard_bias"]
+
+        # In Ante 1, avoid settling for a non-clearing Two Pair/Pair when a realistic 1-hand clear draw exists
+        threshold = best_play_score
+        if ante_num == 1 and best_play_type in ("Two Pair", "Pair", "High Card") and one_shot_rate >= 0.25:
+            threshold *= 0.85
+
+        if expected_next_score > best_discard_ev and expected_next_score > threshold and (expected_next_score >= chips_needed or hands_left > 1):
+            best_discard_ev = expected_next_score
+            best_discard_indices = list(d_combo)
 
     if best_discard_indices is not None:
         return "discard", sorted(best_discard_indices)
