@@ -13,6 +13,7 @@ BASE_WEIGHTS = {
     "w_discard_bias": 0.90,   # Risk factor applied to expected post-discard score gain
     "w_skip_threshold": 15.0, # Minimum tag score required to skip Small/Big Blind
     "w_reroll_prior": 10.0,   # Expected value of seeing fresh shop cards on a reroll
+    "w_synergy": 12.0,        # Bonus multiplier for cohesive Joker archetypes & combo pairs
 }
 
 # Categorized Joker archetypes for build evaluation in the shop
@@ -58,6 +59,19 @@ ECON_UTIL_JOKERS = {
     "j_satellite", "j_cartomancer", "j_astronomer", "j_burnt", "j_chicot",
     "j_perkeo",
 }
+
+# Explicit high-impact Joker synergy pairs (set_a, set_b, multiplier)
+SYNERGY_PAIRS = [
+    ({"j_photograph"}, {"j_hanging_chad", "j_sock_and_buskin"}, 1.5),
+    ({"j_baron", "j_shoot_the_moon"}, {"j_mime"}, 1.4),
+    ({"j_pareidolia"}, {"j_scary_face", "j_smiley", "j_photograph", "j_sock_and_buskin", "j_midas_mask", "j_business"}, 1.3),
+    ({"j_smeared"}, {"j_bloodstone", "j_arrowhead", "j_onyx_agate", "j_rough_gem", "j_droll", "j_crafty", "j_tribe", "j_blackboard"}, 1.3),
+    ({"j_four_fingers", "j_shortcut"}, {"j_crazy", "j_devious", "j_order", "j_runner"}, 1.2),
+    ({"j_oops"}, {"j_bloodstone", "j_lucky_cat", "j_space", "j_business"}, 1.4),
+    ({"j_hack"}, {"j_wee", "j_fibonacci", "j_even_steven", "j_odd_todd", "j_walkie_talkie"}, 1.3),
+    ({"j_jolly", "j_sly", "j_duo"}, {"j_mad", "j_clever", "j_trousers"}, 1.0),
+    ({"j_droll", "j_crafty", "j_tribe"}, {"j_lusty_joker", "j_greedy_joker", "j_wrathful_joker", "j_gluttenous_joker"}, 1.0),
+]
 
 HIGH_VALUE_TAGS = {
     "Investment Tag": 22.0,
@@ -110,6 +124,49 @@ def score_joker(joker: dict, weights: dict, ante_num: int = 1) -> float:
     return val
 
 
+def compute_synergy_bonus(jokers: list[dict], weights: dict, ante_num: int = 1) -> float:
+    """Reward balanced +Chips/+Mult/XMult engines and explicit Joker combo pairs."""
+    if len(jokers) <= 1:
+        return 0.0
+
+    w_syn = weights.get("w_synergy", 12.0)
+    keys = [j.get("key", "") for j in jokers]
+    key_set = set(keys)
+    bonus = 0.0
+
+    # 1. Core Balatro Scoring Triangle (+Chips + +Mult + XMult)
+    has_chips = any(k in CHIP_JOKERS for k in key_set)
+    has_flat = any(k in FLAT_MULT_JOKERS for k in key_set)
+    has_xmult = any(k in XMULT_JOKERS for k in key_set)
+
+    if has_chips and has_flat:
+        bonus += w_syn * 0.8
+    if has_flat and has_xmult:
+        bonus += w_syn * 1.1
+    if has_chips and has_xmult:
+        bonus += w_syn * 0.7
+    if has_chips and has_flat and has_xmult:
+        bonus += w_syn * 1.0  # Complete multiplicative engine
+
+    # 2. Explicit Combo Pairs
+    for set_a, set_b, mult in SYNERGY_PAIRS:
+        if (key_set & set_a) and (key_set & set_b):
+            bonus += w_syn * mult
+
+    # 3. Copy Jokers (Blueprint / Brainstorm) scale with the strongest non-copy Joker
+    copy_count = sum(1 for k in keys if k in ("j_blueprint", "j_brainstorm"))
+    if copy_count > 0:
+        other_scores = [
+            score_joker(j, weights, ante_num)
+            for j in jokers
+            if j.get("key", "") not in ("j_blueprint", "j_brainstorm")
+        ]
+        if other_scores:
+            bonus += copy_count * max(other_scores) * 0.65
+
+    return bonus
+
+
 def score_shop_card(item: dict, weights: dict, ante_num: int = 1) -> float:
     """Evaluate the immediate strategic benefit of buying a shop item (card/voucher/pack)."""
     card_set = item.get("set", "")
@@ -145,16 +202,17 @@ def score_shop_card(item: dict, weights: dict, ante_num: int = 1) -> float:
 def evaluate_build(jokers: list[dict], money: int, ante_num: int, weights: dict) -> float:
     """
     State evaluation function used by Hill-Climbing in the shop.
-    Balances total Joker power against cash reserves (interest thresholds).
+    Balances total Joker power + Joker synergies against cash reserves (interest thresholds).
     """
     joker_score = sum(score_joker(j, weights, ante_num) for j in jokers)
+    synergy_score = compute_synergy_bonus(jokers, weights, ante_num)
 
     # Money has diminishing returns past the $25 max interest threshold
     interest_cash = min(max(0, money), 25)
     excess_cash = max(0, money - 25)
     money_score = weights["w_money"] * (interest_cash + 0.4 * excess_cash)
 
-    return joker_score + money_score
+    return joker_score + synergy_score + money_score
 
 
 def score_tag(tag_name: str, state: dict, weights: dict) -> float:
