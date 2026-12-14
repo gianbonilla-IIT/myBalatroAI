@@ -25,6 +25,15 @@ WEAK_FLAT_MULT_JOKERS = {
     "j_gros_michel", "j_popcorn",
 }
 
+# Jokers that start at +0 and require multiple rounds/shops to scale
+SCALING_JOKERS = {
+    "j_trousers", "j_red_card", "j_green_joker", "j_ride_the_bus",
+    "j_fortune_teller", "j_flash", "j_ceremonial", "j_wee",
+    "j_runner", "j_castle", "j_hiker", "j_square",
+    "j_constellation", "j_hologram", "j_vampire", "j_obelisk",
+    "j_lucky_cat", "j_campfire", "j_caino", "j_yorick",
+}
+
 # Categorized Joker archetypes for build evaluation in the shop
 XMULT_JOKERS = {
     "j_stencil", "j_loyalty_card", "j_steel_joker", "j_blackboard",
@@ -82,37 +91,89 @@ SYNERGY_PAIRS = [
     ({"j_droll", "j_crafty", "j_tribe"}, {"j_lusty_joker", "j_greedy_joker", "j_wrathful_joker", "j_gluttenous_joker"}, 1.0),
 ]
 
-def score_joker(joker: dict, weights: dict, ante_num: int = 1) -> float:
-    """Estimate the strategic value of owning a specific Joker."""
+def _live_joker_progress_bonus(joker: dict) -> float:
+    """
+    Read accumulated scaling stats from BalatroBot's `ability` dict so owned
+    scaling Jokers (e.g., +40 Mult Spare Trousers or X3.5 Constellation) are
+    valued for the stacks they already built.
+    """
+    ability = joker.get("ability")
+    if not isinstance(ability, dict):
+        return 0.0
+
+    bonus = 0.0
+    # Accumulated +Mult (Red Card, Spare Trousers, Green Joker, Ride the Bus, etc.)
+    acc_mult = float(ability.get("mult", 0) or 0)
+    if acc_mult > 0:
+        bonus += min(28.0, acc_mult * 0.45)
+
+    # Accumulated +Chips (Wee Joker, Runner, Castle, Square Joker, etc.)
+    acc_chips = float(ability.get("t_chips", 0) or 0)
+    if acc_chips > 0:
+        bonus += min(20.0, acc_chips * 0.12)
+
+    # Accumulated XMult above 1.0 (Constellation, Hologram, Vampire, Yorick, etc.)
+    x_mult = float(ability.get("x_mult", 1) or ability.get("Xmult", 1) or 1)
+    if x_mult > 1.0:
+        bonus += min(35.0, (x_mult - 1.0) * 12.0)
+
+    return bonus
+
+
+def score_joker(
+    joker: dict,
+    weights: dict,
+    ante_num: int = 1,
+    is_owned: bool = True,
+) -> float:
+    """
+    Estimate the strategic value of a Joker.
+    `is_owned=False` discounts scaling Jokers that have not yet accumulated stacks
+    so the bot does not buy fresh +0 Mult scaling cards in Ante 5-8.
+    """
     key = joker.get("key", "")
     ed = _edition(joker)
     val = 6.0  # Baseline floor for any Joker
 
     # --- Archetype & Ante-scaling valuation ---
     if key in XMULT_JOKERS:
-        # XMult scales strongly as blind targets ramp up
         val = weights["w_x_mult"] * (1.0 + 0.15 * max(0, ante_num - 1))
     elif key in WEAK_FLAT_MULT_JOKERS:
-        # Starter / temporary flat +Mult falls off after Ante 2
-        ante_decay = 1.0 if ante_num <= 2 else 0.65
+        ante_decay = 1.0 if ante_num <= 2 else (0.65 if ante_num <= 4 else 0.45)
         val = weights["w_flat_mult"] * 2.5 * ante_decay
     elif key in FLAT_MULT_JOKERS:
         val = weights["w_flat_mult"] * 4.5
     elif key in CHIP_JOKERS:
         val = weights["w_chips"] * 14.0
     elif key in ECON_UTIL_JOKERS:
-        # Econ/util jokers are for early setup, then replaced by scoring jokers in Ante 3+
         if ante_num == 1:
             mult_factor = 1.15
         elif ante_num == 2:
             mult_factor = 0.85
-        else:
+        elif ante_num <= 4:
             mult_factor = 0.45
+        else:
+            mult_factor = 0.25
         val = weights["w_econ_joker"] * mult_factor
+
+    # --- Scaling Joker adjustment: reward owned stacks, heavily discount late unscaled buys ---
+    if key in SCALING_JOKERS:
+        if is_owned:
+            val += _live_joker_progress_bonus(joker)
+        else:
+            # Fresh unscaled scaling Jokers start at +0 and lose value rapidly in mid/late Antes
+            if ante_num <= 2:
+                val *= 1.15
+            elif ante_num == 3:
+                val *= 0.85
+            elif ante_num <= 5:
+                val *= 0.45
+            else:
+                val *= 0.20  # Ante 6+: ~4.0 pts for fresh Red Card / Spare Trousers
 
     # --- Edition bonuses ---
     if ed == "NEGATIVE":
-        val += 18.0  # Effectively a free Joker slot
+        val += 18.0
     elif ed == "POLYCHROME":
         val += weights["w_x_mult"] * 0.6
     elif ed == "HOLO":
@@ -120,7 +181,7 @@ def score_joker(joker: dict, weights: dict, ante_num: int = 1) -> float:
     elif ed == "FOIL":
         val += weights["w_chips"] * 10.0
 
-    # --- Penalize rental/perishable slightly (safe against empty Lua table []) ---
+    # --- Penalize rental/perishable slightly ---
     raw_mod = joker.get("modifier")
     mod = raw_mod if isinstance(raw_mod, dict) else {}
     if mod.get("rental"):
@@ -244,7 +305,7 @@ def score_shop_card(
     key = item.get("key", "")
 
     if card_set == "JOKER":
-        return score_joker(item, weights, ante_num)
+        return score_joker(item, weights, ante_num, is_owned=False)
 
     if card_set == "PLANET":
         base = weights["w_planet"]
@@ -414,15 +475,28 @@ def score_shop_card(
         return val
     return 4.0
 
-def evaluate_build(jokers: list[dict], money: int, ante_num: int, weights: dict) -> float:
+def evaluate_build(
+    jokers: list[dict],
+    money: int,
+    ante_num: int,
+    weights: dict,
+    owned_ids: set | None = None,
+) -> float:
     """
     State evaluation function used by Hill-Climbing in the shop.
     Balances total Joker power + Joker synergies against cash reserves (interest thresholds).
     """
-    joker_score = sum(score_joker(j, weights, ante_num) for j in jokers)
+    joker_score = sum(
+        score_joker(
+            j,
+            weights,
+            ante_num,
+            is_owned=(owned_ids is None or j.get("id") in owned_ids),
+        )
+        for j in jokers
+    )
     synergy_score = compute_synergy_bonus(jokers, weights, ante_num)
 
-    # Money has diminishing returns past the $25 max interest threshold
     interest_cash = min(max(0, money), 25)
     excess_cash = max(0, money - 25)
     money_score = weights["w_money"] * (interest_cash + 0.4 * excess_cash)

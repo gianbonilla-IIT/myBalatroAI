@@ -442,6 +442,7 @@ def run_shop_hill_climbing(
         money = state.get("money", 0)
         ante_num = state.get("ante_num", 1)
         jokers = state.get("jokers", {}).get("cards", [])
+        owned_ids = {j.get("id") for j in jokers}  # Track currently owned Joker IDs
         joker_limit = state.get("jokers", {}).get("limit", 5)
         cons_cards = state.get("consumables", {}).get("cards", [])
         cons_limit = state.get("consumables", {}).get("limit", 2)
@@ -451,7 +452,7 @@ def run_shop_hill_climbing(
         packs = state.get("packs", {}).get("cards", [])
         reroll_cost = state.get("round", {}).get("reroll_cost", 5)
 
-        current_val = evaluate_build(jokers, money, ante_num, weights)
+        current_val = evaluate_build(jokers, money, ante_num, weights, owned_ids=owned_ids)
         best_val = current_val
         best_action: tuple[str, int | None] = ("leave", None)
 
@@ -475,7 +476,7 @@ def run_shop_hill_climbing(
 
             sim_jokers = jokers + [item] if item_set == "JOKER" else jokers
             bonus = 0.0 if item_set == "JOKER" else score_shop_card(item, weights, ante_num, state=state)
-            new_val = evaluate_build(sim_jokers, money - cost, ante_num, weights) + bonus
+            new_val = evaluate_build(sim_jokers, money - cost, ante_num, weights, owned_ids=owned_ids) + bonus
 
             if new_val > best_val:
                 best_val = new_val
@@ -488,7 +489,7 @@ def run_shop_hill_climbing(
             cost = _cost_field(v, "buy", 999)
             if cost <= money:
                 bonus = score_shop_card(v, weights, ante_num, state=state)
-                new_val = evaluate_build(jokers, money - cost, ante_num, weights) + bonus
+                new_val = evaluate_build(jokers, money - cost, ante_num, weights, owned_ids=owned_ids) + bonus
                 if new_val > best_val:
                     best_val = new_val
                     best_action = ("buy_voucher", i)
@@ -500,7 +501,7 @@ def run_shop_hill_climbing(
             cost = _cost_field(p, "buy", 999)
             if cost <= money:
                 bonus = score_shop_card(p, weights, ante_num, state=state)
-                new_val = evaluate_build(jokers, money - cost, ante_num, weights) + bonus
+                new_val = evaluate_build(jokers, money - cost, ante_num, weights, owned_ids=owned_ids) + bonus
                 if new_val > best_val:
                     best_val = new_val
                     best_action = ("buy_pack", i)
@@ -511,7 +512,7 @@ def run_shop_hill_climbing(
                 continue
             sell_val = _cost_field(j, "sell", 0)
             sim_jokers = [other for idx, other in enumerate(jokers) if idx != i]
-            new_val = evaluate_build(sim_jokers, money + sell_val, ante_num, weights)
+            new_val = evaluate_build(sim_jokers, money + sell_val, ante_num, weights, owned_ids=owned_ids)
             if new_val > best_val:
                 best_val = new_val
                 best_action = ("sell_joker", i)
@@ -521,7 +522,7 @@ def run_shop_hill_climbing(
             post_reroll_cash = money - reroll_cost
             if post_reroll_cash >= 6:
                 expected_gain = weights["w_reroll_prior"] * (0.6 if len(jokers) < joker_limit else 0.25)
-                new_val = evaluate_build(jokers, post_reroll_cash, ante_num, weights) + expected_gain
+                new_val = evaluate_build(jokers, post_reroll_cash, ante_num, weights, owned_ids=owned_ids) + expected_gain
                 if new_val > best_val:
                     best_val = new_val
                     best_action = ("reroll", None)
@@ -543,7 +544,7 @@ def run_shop_hill_climbing(
                         continue
 
                     sim_jokers = [other for idx, other in enumerate(jokers) if idx != j_idx] + [item]
-                    new_val = evaluate_build(sim_jokers, money + sell_val - buy_cost, ante_num, weights)
+                    new_val = evaluate_build(sim_jokers, money + sell_val - buy_cost, ante_num, weights, owned_ids=owned_ids)
                     if new_val > best_val:
                         best_val = new_val
                         best_action = ("swap_joker", (j_idx, s_idx))
