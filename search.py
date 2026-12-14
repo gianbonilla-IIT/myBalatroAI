@@ -9,14 +9,16 @@ from heuristics import (
     get_optimal_joker_order,
 )
 
-# Tarot cards in booster packs that require 1 or 2 target cards from hand
-TAROT_TARGET_COUNTS = {
+# Tarot/Spectral cards in booster packs that require 1 or 2 target cards from hand
+CONSUMABLE_TARGET_COUNTS: dict[str, int] = {
+    # Targeted Tarot cards
     "c_magician": 2,
     "c_empress": 2,
     "c_heirophant": 2,
     "c_lovers": 1,
     "c_chariot": 1,
     "c_justice": 1,
+    "c_hermit": 0,
     "c_strength": 2,
     "c_hanged_man": 2,
     "c_death": 2,
@@ -26,8 +28,19 @@ TAROT_TARGET_COUNTS = {
     "c_moon": 3,
     "c_sun": 3,
     "c_world": 3,
+    # Targeted Spectral cards
+    "c_familiar": 1,
+    "c_grim": 1,
+    "c_incantation": 1,
+    "c_talisman": 1,
+    "c_aura": 1,
+    "c_deja_vu": 1,
+    "c_trance": 1,
+    "c_medium": 1,
+    "c_cryptid": 1,
 }
 
+DESTROY_TARGET_CARDS = {"c_hanged_man", "c_familiar", "c_grim", "c_incantation"}
 
 def _get_target_score(state: dict) -> float:
     """Read the target chips required for the currently active blind."""
@@ -293,7 +306,7 @@ def run_shop_hill_climbing(
         for c_idx, cons in enumerate(cons_now):
             c_set = cons.get("set", "")
             c_key = cons.get("key", "")
-            if c_set == "PLANET" or (c_set in ("TAROT", "SPECTRAL") and c_key not in TAROT_TARGET_COUNTS):
+            if c_set == "PLANET" or (c_set in ("TAROT", "SPECTRAL") and c_key not in CONSUMABLE_TARGET_COUNTS):
                 if c_key == "c_judgement" and len(state.get("jokers", {}).get("cards", [])) >= joker_limit:
                     continue
                 if verbose:
@@ -348,12 +361,20 @@ def handle_booster_pack(
         c_key = card.get("key", "")
         if c_set == "JOKER" and len(jokers) >= joker_limit and _mod_field(card, "edition") != "NEGATIVE":
             continue
-        if c_key in TAROT_TARGET_COUNTS and len(hand_cards) < TAROT_TARGET_COUNTS[c_key]:
+        if c_key in CONSUMABLE_TARGET_COUNTS and len(hand_cards) < CONSUMABLE_TARGET_COUNTS[c_key]:
             continue
         sc = score_shop_card(card, weights, ante_num)
         if sc > best_score:
             best_score = sc
             best_idx = i
+
+    # Change 2: Fallback guard if every card in the pack was skipped/unplayable (e.g. empty hand)
+    if best_score < 0:
+        if verbose:
+            print("    [PACK] No valid playable pack card -> skip")
+        if decision_log is not None:
+            decision_log.append(("PACK_SKIP",))
+        return client.rpc("pack", {"skip": True})
 
     chosen = pack_cards[best_idx]
     chosen_key = chosen.get("key", "")
@@ -366,12 +387,13 @@ def handle_booster_pack(
         return client.rpc("pack", {"skip": True})
 
     params: dict = {"card": best_idx}
-    if chosen_key in TAROT_TARGET_COUNTS:
-        needed = min(TAROT_TARGET_COUNTS[chosen_key], len(hand_cards))
+    if chosen_key in CONSUMABLE_TARGET_COUNTS:
+        needed = min(CONSUMABLE_TARGET_COUNTS[chosen_key], len(hand_cards))
+        # Change 1: Destroy lowest-rank cards; buff/copy highest-rank cards
         ranked = sorted(
             range(len(hand_cards)),
             key=lambda idx: _card_rank(hand_cards[idx]),
-            reverse=(chosen_key != "c_hanged_man"),
+            reverse=(chosen_key not in DESTROY_TARGET_CARDS),
         )
         params["targets"] = sorted(ranked[:needed])
 

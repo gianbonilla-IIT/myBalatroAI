@@ -15,7 +15,8 @@ from pathlib import Path
 from client import BalatroClient
 from heuristics import BASE_WEIGHTS, score_tag
 from search import (
-    TAROT_TARGET_COUNTS,
+    CONSUMABLE_TARGET_COUNTS,
+    DESTROY_TARGET_CARDS,
     choose_hand_or_discard,
     handle_booster_pack,
     run_shop_hill_climbing,
@@ -77,13 +78,13 @@ def run_single_episode(
             used_consumable = False
             for c_idx, cons in enumerate(cons_cards):
                 c_key = cons.get("key", "")
-                if c_key in TAROT_TARGET_COUNTS and len(hand_cards) >= TAROT_TARGET_COUNTS[c_key]:
-                    needed = TAROT_TARGET_COUNTS[c_key]
+                if c_key in CONSUMABLE_TARGET_COUNTS and len(hand_cards) >= CONSUMABLE_TARGET_COUNTS[c_key]:
+                    needed = CONSUMABLE_TARGET_COUNTS[c_key]
                     # Destroy lowest cards with Hanged Man; buff/convert highest cards otherwise
                     ranked = sorted(
                         range(len(hand_cards)),
                         key=lambda idx: hand_cards[idx].get("value", {}).get("nominal", 0),
-                        reverse=(c_key != "c_hanged_man"),
+                        reverse=(c_key not in DESTROY_TARGET_CARDS),
                     )
                     targets = sorted(ranked[:needed])
                     if verbose:
