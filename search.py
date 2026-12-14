@@ -475,7 +475,7 @@ def _generate_smart_discard_combos(
         if len(run_idxs) >= 3:
             _add_keep_set(run_idxs)
 
-    # 4. Fill remaining budget (up to 18 combos) by discarding lowest-rank cards
+    # 4. Fill remaining budget (up to 8 combos) by discarding lowest-rank cards
     lowest_first = sorted(
         discardable_indices,
         key=lambda idx: RANK_ORDER.get(_card_rank(hand_cards[idx]), 0),
@@ -486,7 +486,7 @@ def _generate_smart_discard_combos(
             if forced_indices.issubset(set(c_sorted)) and c_sorted not in seen and set(c_sorted).issubset(discardable_set):
                 seen.add(c_sorted)
                 candidates.append(c_sorted)
-                if len(candidates) >= 18:
+                if len(candidates) >= 8:
                     return candidates
 
     return candidates[:18]
@@ -495,7 +495,7 @@ def _generate_smart_discard_combos(
 def choose_hand_or_discard(
     state: dict,
     weights: dict,
-    mc_samples: int = 16,
+    mc_samples: int = 6,
     played_hand_types: list[str] | None = None,
     most_played_hand: str | None = None,
 ) -> tuple[str, list[int]]:
