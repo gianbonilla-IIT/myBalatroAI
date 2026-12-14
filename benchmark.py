@@ -281,38 +281,38 @@ def evaluate_weights(
             f"Win Rate: {win_rate_so_far:.1f}%"
         )
 
-    completed_count = max(1, len(runs))
-    summary = {
-        "label": label,
-        "timestamp": timestamp,
-        "num_runs": len(runs),
-        "win_rate_pct": round((wins / completed_count) * 100.0, 2),
-        "wins": wins,
-        "avg_ante": round(total_ante / completed_count, 2),
-        "avg_blinds_cleared": round(total_blinds / completed_count, 2),
-        "avg_final_score": round(total_score / completed_count, 2),
-        "weights": weights,
-    }
-
-    summary_file = out_path / f"{label}_summary_{timestamp}.json"
-    with open(summary_file, "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2)
-
-    csv_file = out_path / f"{label}_runs_{timestamp}.csv"
-    with open(csv_file, "w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(["run", "won", "ante_num", "blinds_cleared", "final_score", "duration_sec"])
-        for idx, r in enumerate(runs, start=1):
-            writer.writerow([idx, r["won"], r["ante_num"], r["blinds_cleared"], r["final_score"], r["duration_sec"]])
-
-    if log_decisions:
-        logs_file = out_path / f"{label}_decisions_{timestamp}.json"
-        with open(logs_file, "w", encoding="utf-8") as f:
-            json.dump(
-                [{"run": idx, "won": r["won"], "ante_num": r["ante_num"], "decisions": r["decision_log"]} for idx, r in enumerate(runs, start=1)],
-                f,
-                indent=2,
-            )
+        completed_count = max(1, len(runs))
+        summary = {
+            "label": label,
+            "timestamp": timestamp,
+            "num_runs": len(runs),
+            "win_rate_pct": round((wins / completed_count) * 100.0, 2),
+            "wins": wins,
+            "avg_ante": round(total_ante / completed_count, 2),
+            "avg_blinds_cleared": round(total_blinds / completed_count, 2),
+            "avg_final_score": round(total_score / completed_count, 2),
+            "weights": weights,
+        }
+    
+        summary_file = out_path / f"{label}_summary_{timestamp}.json"
+        with open(summary_file, "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
+    
+        csv_file = out_path / f"{label}_runs_{timestamp}.csv"
+        with open(csv_file, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(["run", "won", "ante_num", "blinds_cleared", "final_score", "duration_sec"])
+            for idx, r in enumerate(runs, start=1):
+                writer.writerow([idx, r["won"], r["ante_num"], r["blinds_cleared"], r["final_score"], r["duration_sec"]])
+    
+        if log_decisions:
+            logs_file = out_path / f"{label}_decisions_{timestamp}.json"
+            with open(logs_file, "w", encoding="utf-8") as f:
+                json.dump(
+                    [{"run": idx, "won": r["won"], "ante_num": r["ante_num"], "decisions": r["decision_log"]} for idx, r in enumerate(runs, start=1)],
+                    f,
+                    indent=2,
+                )
 
     print(
         f"\n--- Summary ({label}) ---\n"
