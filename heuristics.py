@@ -214,18 +214,23 @@ def compute_synergy_bonus(jokers: list[dict], weights: dict, ante_num: int = 1) 
     # 1. Core Balatro Scoring Triangle (+Chips + +Mult + XMult)
     has_chips = any(k in CHIP_JOKERS for k in key_set)
     has_flat = any(k in FLAT_MULT_JOKERS for k in key_set)
-    has_xmult = any(k in XMULT_JOKERS for k in key_set)
+    xmult_count = sum(1 for k in keys if k in XMULT_JOKERS)
+    has_xmult = xmult_count > 0
 
     # Taper flat-triangle synergy in late Antes once Planet levels provide base Chips & Mult
     early_triangle_scale = 1.0 if ante_num <= 4 else 0.45
     if has_chips and has_flat:
         bonus += w_syn * 0.8 * early_triangle_scale
     if has_flat and has_xmult:
-        bonus += w_syn * 1.1
+        bonus += w_syn * 1.6  # Strong protection for keeping at least ONE +Mult engine with XMult
     if has_chips and has_xmult:
         bonus += w_syn * 0.7
     if has_chips and has_flat and has_xmult:
-        bonus += w_syn * 1.0 * early_triangle_scale # Complete multiplicative engine
+        bonus += w_syn * 1.0 * early_triangle_scale
+
+    # Penalize stacking 2+ XMult Jokers with ZERO +Mult Jokers (multiplying base 2-4 Mult is weak)
+    if xmult_count >= 2 and not has_flat:
+        bonus -= w_syn * 1.8 * (xmult_count - 1)
 
     # 2. Explicit Combo Pairs
     for set_a, set_b, mult in SYNERGY_PAIRS:
