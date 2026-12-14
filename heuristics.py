@@ -1,20 +1,22 @@
 from collections import Counter
 from scoring import RANK_ORDER, _edition, _enhancement, _seal, _card_rank, _card_suit
 
-# Baseline hand-crafted weights (Chromosome 0)
+# Baseline hand-crafted weights
 BASE_WEIGHTS = {
-    "w_chips": 1.1,           # Value of chip-focused jokers
-    "w_flat_mult": 4.5,       # Value of strong/scaling +Mult jokers
-    "w_x_mult": 28.0,         # Value of multiplicative XMult jokers
-    "w_econ_joker": 11.0,     # Value of economy / utility jokers (decays after Ante 2)
-    "w_money": 1.3,           # Value per $1 kept (up to the $25 interest cap)
-    "w_planet": 8.0,          # Value of upgrading a poker hand via Planet
-    "w_tarot": 5.0,           # Value of Tarot enhancement / utility cards
-    "w_voucher": 16.0,        # Value of permanent Vouchers
-    "w_discard_bias": 0.90,   # Risk factor applied to expected post-discard score gain
-    "w_skip_threshold": 15.0, # Minimum tag score required to skip Small/Big Blind
-    "w_reroll_prior": 10.0,   # Expected value of seeing fresh shop cards on a reroll
-    "w_synergy": 14.0,        # Bonus multiplier for cohesive Joker archetypes & combo pairs
+    "w_chips": 1.1,             # Value of chip-focused jokers
+    "w_flat_mult": 4.5,         # Value of strong/scaling +Mult jokers
+    "w_x_mult": 28.0,           # Value of multiplicative XMult jokers
+    "w_x_mult_ante_scale": 0.22,# NEW: Extra XMult priority per Ante after Ante 1
+    "w_flat_ante_decay": 0.14,  # NEW: Late-game decay rate for non-scaling flat +Chips/+Mult
+    "w_econ_joker": 11.0,       # Value of economy / utility jokers (decays after Ante 2)
+    "w_money": 1.3,             # Value per $1 kept (up to the $25 interest cap)
+    "w_planet": 8.0,            # Value of upgrading a poker hand via Planet
+    "w_tarot": 5.0,             # Value of Tarot enhancement / utility cards
+    "w_voucher": 16.0,          # Value of permanent Vouchers
+    "w_discard_bias": 0.90,     # Risk factor applied to expected post-discard score gain
+    "w_skip_threshold": 15.0,   # Minimum tag score required to skip Small/Big Blind
+    "w_reroll_prior": 10.0,     # Expected value of seeing fresh shop cards on a reroll
+    "w_synergy": 14.0,          # Bonus multiplier for cohesive Joker archetypes & combo pairs
 }
 
 WEAK_FLAT_MULT_JOKERS = {
@@ -139,15 +141,19 @@ def score_joker(
         return 12.0 if ed == "NEGATIVE" else 0.5
 
     # --- Archetype & Ante-scaling valuation ---
+    late_ante_steps = max(0, ante_num - 1)
+    flat_decay = 1.0 / (1.0 + weights.get("w_flat_ante_decay", 0.14) * max(0, ante_num - 2))
+
     if key in XMULT_JOKERS:
-        val = weights["w_x_mult"] * (1.0 + 0.15 * max(0, ante_num - 1))
+        val = weights["w_x_mult"] * (1.0 + weights.get("w_x_mult_ante_scale", 0.22) * late_ante_steps)
     elif key in WEAK_FLAT_MULT_JOKERS:
         ante_decay = 1.0 if ante_num <= 2 else (0.65 if ante_num <= 4 else 0.45)
-        val = weights["w_flat_mult"] * 2.5 * ante_decay
+        val = weights["w_flat_mult"] * 2.5 * ante_decay * flat_decay
     elif key in FLAT_MULT_JOKERS:
-        val = weights["w_flat_mult"] * 4.5
+        # Unscaled flat +Mult decays in Ante 3+, while owned scaling Jokers keep their live stack bonus
+        val = weights["w_flat_mult"] * 4.5 * (1.0 if key in SCALING_JOKERS else flat_decay)
     elif key in CHIP_JOKERS:
-        val = weights["w_chips"] * 14.0
+        val = weights["w_chips"] * 14.0 * (1.0 if key in SCALING_JOKERS else flat_decay)
     elif key in ECON_UTIL_JOKERS:
         if ante_num == 1:
             mult_factor = 1.15
@@ -210,14 +216,16 @@ def compute_synergy_bonus(jokers: list[dict], weights: dict, ante_num: int = 1) 
     has_flat = any(k in FLAT_MULT_JOKERS for k in key_set)
     has_xmult = any(k in XMULT_JOKERS for k in key_set)
 
+    # Taper flat-triangle synergy in late Antes once Planet levels provide base Chips & Mult
+    early_triangle_scale = 1.0 if ante_num <= 4 else 0.45
     if has_chips and has_flat:
-        bonus += w_syn * 0.8
+        bonus += w_syn * 0.8 * early_triangle_scale
     if has_flat and has_xmult:
         bonus += w_syn * 1.1
     if has_chips and has_xmult:
         bonus += w_syn * 0.7
     if has_chips and has_flat and has_xmult:
-        bonus += w_syn * 1.0  # Complete multiplicative engine
+        bonus += w_syn * 1.0 * early_triangle_scale # Complete multiplicative engine
 
     # 2. Explicit Combo Pairs
     for set_a, set_b, mult in SYNERGY_PAIRS:
