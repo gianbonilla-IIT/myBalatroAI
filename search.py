@@ -441,7 +441,14 @@ def choose_hand_or_discard(
         if ante_num == 1 and best_play_type in ("Two Pair", "Pair", "High Card") and one_shot_rate >= 0.25:
             threshold *= 0.85
 
-        if expected_next_score > best_discard_ev and expected_next_score > threshold and (expected_next_score >= chips_needed or hands_left > 1):
+        # If current play cannot beat the blind (best_play_score < chips_needed), ALWAYS allow discarding
+        # when it improves expected score—especially when hands_left == 1 (e.g. The Needle)!
+        can_discard = (
+            expected_next_score >= chips_needed
+            or hands_left > 1
+            or best_play_score < chips_needed
+        )
+        if expected_next_score > best_discard_ev and expected_next_score > threshold and can_discard:
             best_discard_ev = expected_next_score
             best_discard_indices = list(d_combo)
 
