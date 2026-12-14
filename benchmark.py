@@ -9,6 +9,7 @@ import csv
 import json
 import os
 import time
+import requests
 from datetime import datetime
 from pathlib import Path
 
@@ -91,7 +92,7 @@ def run_single_episode(
                         print(f"    [HAND] Using consumable {c_key} on targets={targets}")
                     if log_decisions:
                         decision_log.append(("USE_CONSUMABLE", c_key, targets))
-                    raw = client.rpc("use", {"consumable": c_idx, "targets": targets})
+                    raw = client.rpc("use", {"consumable": c_idx, "cards": targets})
                     used_consumable = True
                     break
 
@@ -165,8 +166,16 @@ def evaluate_weights(
 
     print(f"\n=== Benchmarking '{label}' over {num_runs} runs ===")
     for run_idx in range(1, num_runs + 1):
-        res = run_single_episode(client, weights, log_decisions=log_decisions, verbose=verbose)
-        runs.append(res)
+        try:
+            res = run_single_episode(client, weights, log_decisions=log_decisions, verbose=verbose)
+        except (requests.exceptions.RequestException, RuntimeError) as exc:
+            print(f"[Run {run_idx:02d}/{num_runs:02d}] Aborted due to RPC error/timeout: {exc}")
+            try:
+                time.sleep(1.0)
+                client.rpc("menu")
+            except Exception:
+                print("  -> Server unresponsive; restart 'balatrobot serve' if subsequent runs fail.")
+            continue
 
         if res["won"]:
             wins += 1
