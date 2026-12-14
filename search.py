@@ -79,6 +79,7 @@ def choose_hand_or_discard(
         return "play", []
 
     blind = state.get("blind", {})
+    joker_keys = {j["key"] for j in state.get("jokers", {}).get("cards", [])}
     blind_key = blind.get("key", "")
     money = int(state.get("money", 0))
     played_history = played_hand_types or []
@@ -114,7 +115,7 @@ def choose_hand_or_discard(
             held = [hand_cards[i] for i in all_indices if i not in combo_set]
 
             raw_score = estimate_hand_score(played, held, state)
-            hand_type = evaluate_poker_hand(played)[0]
+            hand_type = evaluate_poker_hand(played, joker_keys)[0]
             constrained_score = apply_boss_constraints(
                 blind=blind,
                 hand_cards=hand_cards,
@@ -190,7 +191,7 @@ def choose_hand_or_discard(
                         h_cards = [sim_hand[idx] for idx in range(sim_n) if idx not in p_set]
                         sc = estimate_hand_score(p_cards, h_cards, state)
                         if blind_key in ("bl_eye", "bl_mouth"):
-                            ht = evaluate_poker_hand(p_cards)[0]
+                            ht = evaluate_poker_hand(p_cards, joker_keys)[0]
                             if blind_key == "bl_eye" and ht in played_history:
                                 sc = 0.0
                             elif blind_key == "bl_mouth" and played_history and ht != played_history[0]:
