@@ -41,7 +41,7 @@ XMULT_JOKERS = {
     "j_vampire", "j_hologram", "j_baron", "j_obelisk", "j_photograph",
     "j_lucky_cat", "j_baseball", "j_ancient", "j_ramen", "j_campfire",
     "j_acrobat", "j_throwback", "j_bloodstone", "j_glass", "j_flower_pot",
-    "j_idol", "j_seeing_double", "j_hit_the_road", "j_duo", "j_trio",
+    "j_seeing_double", "j_hit_the_road", "j_duo", "j_trio",
     "j_family", "j_order", "j_tribe", "j_drivers_license", "j_caino",
     "j_triboulet", "j_yorick", "j_blueprint", "j_brainstorm",
 }
@@ -134,6 +134,10 @@ def score_joker(
     key = joker.get("key", "")
     ed = _edition(joker)
     val = 6.0  # Baseline floor for any Joker
+
+    # The Idol is unreliable without heavy single-card deck fixing; avoid picking it up
+    if key == "j_idol":
+        return 12.0 if ed == "NEGATIVE" else 0.5
 
     # --- Archetype & Ante-scaling valuation ---
     if key in XMULT_JOKERS:
