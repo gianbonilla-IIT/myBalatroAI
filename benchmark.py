@@ -95,7 +95,7 @@ def run_single_episode(
                     state = client.get_public_state(raw)
                     continue
 
-            # Use any held consumable safely now that hand cards are drawn
+            # Use any held consumable safely once hand draw animation settles
             cons_cards = state.get("consumables", {}).get("cards", [])
             used_consumable = False
             for c_idx, cons in enumerate(cons_cards):
@@ -108,8 +108,19 @@ def run_single_episode(
 
                 if c_key in CONSUMABLE_TARGET_COUNTS and len(hand_cards) >= CONSUMABLE_TARGET_COUNTS[c_key]:
                     needed = CONSUMABLE_TARGET_COUNTS[c_key]
+                    # Prefer unenhanced cards when applying enhancements (not Hanged Man / Death / Strength)
+                    if c_key not in DESTROY_TARGET_CARDS and c_key not in ("c_death", "c_strength"):
+                        candidates = [
+                            idx for idx in range(len(hand_cards))
+                            if not (isinstance(hand_cards[idx].get("modifier"), dict) and hand_cards[idx]["modifier"].get("enhancement"))
+                        ]
+                        if len(candidates) < needed:
+                            candidates = list(range(len(hand_cards)))
+                    else:
+                        candidates = list(range(len(hand_cards)))
+
                     ranked = sorted(
-                        range(len(hand_cards)),
+                        candidates,
                         key=lambda idx: RANK_ORDER.get(_card_rank(hand_cards[idx]), 0),
                         reverse=(c_key not in DESTROY_TARGET_CARDS),
                     )
@@ -117,6 +128,7 @@ def run_single_episode(
                     if verbose:
                         print(f"    [HAND] Using consumable {c_key} on targets={targets}")
                     try:
+                        time.sleep(0.15)  # Allow deal animation / G.CONTROLLER.locked to clear
                         raw = client.rpc("use", {"consumable": c_idx, "cards": targets})
                         if log_decisions:
                             decision_log.append(("USE_CONSUMABLE", c_key, targets))
