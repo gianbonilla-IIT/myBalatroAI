@@ -203,6 +203,14 @@ def run_single_episode(
             raw = client.rpc("gamestate")
             state = client.get_public_state(raw)
             raw = handle_booster_pack(client, state, weights, decision_log if log_decisions else None, verbose=verbose)
+            post_pack_state = client.get_public_state(raw)
+            jokers_now = post_pack_state.get("jokers", {}).get("cards", [])
+            opt_order = get_optimal_joker_order(jokers_now)
+            if len(jokers_now) > 1 and opt_order != list(range(len(jokers_now))):
+                try:
+                    raw = client.rpc("rearrange", {"jokers": opt_order})
+                except Exception:
+                    pass
 
         else:
             if verbose:
