@@ -360,8 +360,13 @@ def choose_hand_or_discard(
                 
     # 2. Draw-Aware 1-Ply Search over candidate discards (Flush / Full House / Straight / Lowest)
     best_play_set = set(best_play_indices)
-    # Allow discarding parts of a weak Two Pair / Pair when hunting a 1-hand Flush/Full House/Straight
-    if best_play_score < chips_needed:
+    # Only allow breaking up weak hands (High Card / Pair / Two Pair / Three of a Kind);
+    # NEVER discard cards out of a made Straight, Flush, Full House, or Four of a Kind!
+    strong_made_hands = {
+        "Straight", "Flush", "Full House", "Four of a Kind",
+        "Straight Flush", "Five of a Kind", "Flush House", "Flush Five",
+    }
+    if best_play_score < chips_needed and best_play_type not in strong_made_hands:
         discardable_indices = all_indices
     else:
         discardable_indices = [i for i in all_indices if i not in best_play_set or i in forced_indices]
