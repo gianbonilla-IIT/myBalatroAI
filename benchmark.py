@@ -140,12 +140,13 @@ def run_single_episode(
                         postponed_consumable_ids.add(c_id)
 
                 elif c_set == "PLANET" or (c_set in ("TAROT", "SPECTRAL") and c_key not in CONSUMABLE_TARGET_COUNTS):
-                    if c_key == "c_judgement" and len(state.get("jokers", {}).get("cards", [])) >= state.get("jokers", {}).get("limit", 5):
+                    if c_key in ("c_judgement", "c_soul") and len(state.get("jokers", {}).get("cards", [])) >= state.get("jokers", {}).get("limit", 5):
                         postponed_consumable_ids.add(c_id)
                         continue
                     if verbose:
                         print(f"    [HAND] Using consumable {c_key}")
                     try:
+                        time.sleep(0.15)
                         raw = client.rpc("use", {"consumable": c_idx})
                         if log_decisions:
                             decision_log.append(("USE_CONSUMABLE", c_key))

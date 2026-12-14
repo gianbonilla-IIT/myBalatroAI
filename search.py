@@ -10,6 +10,7 @@ from scoring import (
 )
 from heuristics import (
     evaluate_build,
+    score_joker,
     score_shop_card,
     get_optimal_joker_order,
 )
@@ -502,7 +503,7 @@ def handle_booster_pack(
 ) -> dict:
     """
     Select the best card from an opened booster pack (SMODS_BOOSTER_OPENED),
-    providing target hand indices if the chosen Tarot/Spectral card requires them.
+    selling the weakest non-eternal Joker if The Soul appears with full Joker slots.
     """
     pack_cards = state.get("pack", {}).get("cards", [])
     if not pack_cards:
@@ -515,17 +516,57 @@ def handle_booster_pack(
     joker_limit = state.get("jokers", {}).get("limit", 5)
     hand_cards = state.get("hand", {}).get("cards", [])
 
+    # If The Soul is in the pack and Joker slots are full, sell the weakest non-eternal Joker
+    has_soul = any(c.get("key") == "c_soul" for c in pack_cards)
+    if has_soul and len(jokers) >= joker_limit:
+        sellable_indices = [
+            i for i, j in enumerate(jokers)
+            if not _mod_field(j, "eternal", False)
+        ]
+        if sellable_indices:
+            weakest_idx = min(
+                sellable_indices,
+                key=lambda idx: score_joker(jokers[idx], weights, ante_num),
+            )
+            weakest_val = score_joker(jokers[weakest_idx], weights, ante_num)
+            legendary_ev = weights["w_x_mult"] * 1.4
+
+            if legendary_ev > weakest_val:
+                if verbose:
+                    print(
+                        f"    [PACK] Selling weakest Joker idx={weakest_idx} "
+                        f"({jokers[weakest_idx].get('key')}, val={weakest_val:.1f}) to make room for The Soul"
+                    )
+                if decision_log is not None:
+                    decision_log.append(("PACK_SELL_FOR_SOUL", weakest_idx, jokers[weakest_idx].get("key")))
+                try:
+                    raw_after_sell = client.rpc("sell", {"joker": weakest_idx})
+                    state = client.get_public_state(raw_after_sell)
+                    jokers = state.get("jokers", {}).get("cards", [])
+                    joker_limit = state.get("jokers", {}).get("limit", 5)
+                    pack_cards = state.get("pack", {}).get("cards", pack_cards)
+                except Exception as exc:
+                    if verbose:
+                        print(f"    [PACK] Could not sell Joker for The Soul ({exc})")
+
     best_idx = 0
     best_score = -1.0
 
     for i, card in enumerate(pack_cards):
         c_set = card.get("set", "")
         c_key = card.get("key", "")
-        if c_set == "JOKER" and len(jokers) >= joker_limit and _mod_field(card, "edition") != "NEGATIVE":
+
+        # Skip Joker cards or The Soul if Joker slots are still full
+        if (c_set == "JOKER" or c_key == "c_soul") and len(jokers) >= joker_limit and _mod_field(card, "edition") != "NEGATIVE":
             continue
+
         if c_key in CONSUMABLE_TARGET_COUNTS and len(hand_cards) < CONSUMABLE_TARGET_COUNTS[c_key]:
             continue
+
         sc = score_shop_card(card, weights, ante_num)
+        if c_key == "c_soul":
+            sc = max(sc, weights["w_x_mult"] * 1.5)  # Always prioritize The Soul when a slot is open
+
         if sc > best_score:
             best_score = sc
             best_idx = i
@@ -540,7 +581,7 @@ def handle_booster_pack(
     chosen = pack_cards[best_idx]
     chosen_key = chosen.get("key", "")
 
-    if chosen.get("set") == "JOKER" and len(jokers) >= joker_limit and _mod_field(chosen, "edition") != "NEGATIVE":
+    if (chosen.get("set") == "JOKER" or chosen_key == "c_soul") and len(jokers) >= joker_limit and _mod_field(chosen, "edition") != "NEGATIVE":
         if verbose:
             print("    [PACK] No Joker room -> skip")
         if decision_log is not None:
@@ -561,9 +602,13 @@ def handle_booster_pack(
         print(f"    [PACK] Picked {chosen_key} (params={params})")
     if decision_log is not None:
         decision_log.append(("PACK_PICK", chosen_key, params))
+
     try:
         return client.rpc("pack", params)
     except Exception as exc:
         if verbose:
-            print(f"    [PACK] Pack pick failed ({exc}) -> skipping pack")
-        return client.rpc("pack", {"skip": True})
+            print(f"    [PACK] Pack pick stalled/failed ({exc}); recovering gamestate...")
+        raw = client.rpc("gamestate")
+        if raw.get("state") == "SMODS_BOOSTER_OPENED":
+            return client.rpc("pack", {"skip": True})
+        return raw
