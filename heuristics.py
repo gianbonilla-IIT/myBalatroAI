@@ -172,16 +172,61 @@ def compute_synergy_bonus(jokers: list[dict], weights: dict, ante_num: int = 1) 
 
     return bonus
 
+PLANET_TO_HAND = {
+    "c_pluto": "High Card",
+    "c_mercury": "Pair",
+    "c_uranus": "Two Pair",
+    "c_venus": "Three of a Kind",
+    "c_saturn": "Straight",
+    "c_jupiter": "Flush",
+    "c_earth": "Full House",
+    "c_mars": "Four of a Kind",
+    "c_neptune": "Straight Flush",
+    "c_planet_x": "Five of a Kind",
+    "c_ceres": "Flush House",
+    "c_eris": "Flush Five",
+}
 
-def score_shop_card(item: dict, weights: dict, ante_num: int = 1) -> float:
-    """Evaluate the immediate strategic benefit of buying a shop item (card/voucher/pack)."""
+SECRET_OR_LONGSHOT_HANDS = {"Straight Flush", "Five of a Kind", "Flush House", "Flush Five"}
+
+
+def score_shop_card(
+    item: dict,
+    weights: dict,
+    ante_num: int = 1,
+    state: dict | None = None,
+) -> float:
+    """Evaluate the immediate strategic benefit of buying/picking a shop or pack item."""
     card_set = item.get("set", "")
     key = item.get("key", "")
 
     if card_set == "JOKER":
         return score_joker(item, weights, ante_num)
+
     if card_set == "PLANET":
-        return weights["w_planet"]
+        base = weights["w_planet"]
+        target_hand = PLANET_TO_HAND.get(key)
+        if not target_hand or state is None:
+            return base
+
+        preferred = get_preferred_hand_archetype(state)
+        hands_info = state.get("hands", {})
+        times_played = int(hands_info.get(target_hand, {}).get("played", 0))
+        current_lvl = int(hands_info.get(target_hand, {}).get("level", 1))
+
+        # 1. Primary build hand (e.g., Jupiter for Flush, or deck-fixed Flush Five)
+        if target_hand == preferred:
+            return base * 2.2
+
+        # 2. Don't pick Straight Flush / Flush House / Flush Five unless deck is fixed for it
+        if target_hand in SECRET_OR_LONGSHOT_HANDS:
+            return base * 0.55
+
+        # 3. Practical secondary hands: favor hands you actually play or already leveled
+        play_bonus = min(0.45, times_played * 0.05)
+        lvl_bonus = min(0.35, max(0, current_lvl - 1) * 0.12)
+        return base * (1.05 + play_bonus + lvl_bonus)
+
     if card_set == "TAROT":
         if key in ("c_hermit", "c_temperance"):
             return weights["w_tarot"] * 2.2
@@ -198,12 +243,11 @@ def score_shop_card(item: dict, weights: dict, ante_num: int = 1) -> float:
         if "buffoon" in key:
             return weights["w_x_mult"] * 0.65
         if "celestial" in key:
-            return weights["w_planet"] * 1.1
+            return weights["w_planet"] * 1.25
         if "arcana" in key:
             return weights["w_tarot"] * 1.1
         return 7.0
     return 4.0
-
 
 def evaluate_build(jokers: list[dict], money: int, ante_num: int, weights: dict) -> float:
     """

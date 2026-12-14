@@ -472,7 +472,7 @@ def run_shop_hill_climbing(
                 continue
 
             sim_jokers = jokers + [item] if item_set == "JOKER" else jokers
-            bonus = 0.0 if item_set == "JOKER" else score_shop_card(item, weights, ante_num)
+            bonus = 0.0 if item_set == "JOKER" else score_shop_card(item, weights, ante_num, state=state)
             new_val = evaluate_build(sim_jokers, money - cost, ante_num, weights) + bonus
 
             if new_val > best_val:
@@ -485,7 +485,7 @@ def run_shop_hill_climbing(
                 continue
             cost = _cost_field(v, "buy", 999)
             if cost <= money:
-                bonus = score_shop_card(v, weights, ante_num)
+                bonus = score_shop_card(v, weights, ante_num, state=state)
                 new_val = evaluate_build(jokers, money - cost, ante_num, weights) + bonus
                 if new_val > best_val:
                     best_val = new_val
@@ -497,7 +497,7 @@ def run_shop_hill_climbing(
                 continue
             cost = _cost_field(p, "buy", 999)
             if cost <= money:
-                bonus = score_shop_card(p, weights, ante_num)
+                bonus = score_shop_card(p, weights, ante_num, state=state)
                 new_val = evaluate_build(jokers, money - cost, ante_num, weights) + bonus
                 if new_val > best_val:
                     best_val = new_val
@@ -721,7 +721,7 @@ def handle_booster_pack(
         if c_key in CONSUMABLE_TARGET_COUNTS and len(hand_cards) < CONSUMABLE_TARGET_COUNTS[c_key]:
             continue
 
-        sc = score_shop_card(card, weights, ante_num)
+        sc = score_shop_card(card, weights, ante_num, state=state)
         if c_key == "c_soul":
             sc = max(sc, weights["w_x_mult"] * 1.5)  # Always prioritize The Soul when a slot is open
 
