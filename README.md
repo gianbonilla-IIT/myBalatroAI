@@ -21,7 +21,13 @@ Before running the bot, install the required modding and Python tools listed in 
 4. **Steamodded & BalatroBot Lua Mod:**
    * Download **Steamodded** and the **BalatroBot** mod files.
    * Place both folders inside `%AppData%\Balatro\Mods\`.
-   * *(Note: If using a newer Steamodded build with BalatroBot v1.5.2, ensure `G.GAME.viewed_back` is initialized before `:change_to(...)` in `Mods\balatrobot\src\lua\endpoints\start.lua`.)*
+
+### Local BalatroBot Mod Patches
+
+To prevent upstream BalatroBot Lua crashes during unattended multi-run benchmarks, two small local patches are applied inside `%AppData%\Balatro\Mods\balatrobot\src\lua\endpoints\`:
+
+* **`start.lua` compatibility fix:** If using a newer Steamodded build with BalatroBot v1.5.2, ensure `G.GAME.viewed_back` is initialized before `:change_to(...)` in `Mods\balatrobot\src\lua\endpoints\start.lua`.
+* **`pack.lua` nil-guard & Spectral pack hotfix:** In `Mods\balatrobot\src\lua\endpoints\pack.lua`, selecting **Black Hole** (`c_black_hole`) or **The Soul** (`c_soul`) inside Celestial/Arcana packs can trigger an `attempt to index field 'cards' (a nil value)` crash when `G.pack_cards` dissolves mid-transition or when `needs_hand` only inspects `cards[1]`. Guard `G.pack_cards.cards` checks across the async selection callbacks and exempt `c_black_hole` and `c_soul` from waiting on `G.hand` deal animations so the bot can safely use Black Hole when it appears.
 
 ## Launching the BalatroBot Server
 
