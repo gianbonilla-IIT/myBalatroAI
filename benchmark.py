@@ -5,6 +5,7 @@
 # ]
 # ///
 
+import os
 import csv
 import json
 import time
@@ -24,6 +25,10 @@ from search import (
     run_shop_hill_climbing,
 )
 
+RESULTS_DIR = "results"
+SUMMARIES_DIR = os.path.join(RESULTS_DIR, "summaries")
+RUNS_DIR = os.path.join(RESULTS_DIR, "runs")
+DECISIONS_DIR = os.path.join(RESULTS_DIR, "decisions")
 
 def run_single_episode(
     client: BalatroClient,
@@ -281,7 +286,15 @@ def evaluate_weights(
     Run `num_runs` episodes with `weights`, print live progress, and save summary + per-run CSV/logs.
     """
     out_path = Path(save_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
+    summaries_dir = out_path / "summaries"
+    runs_dir = out_path / "runs"
+    decisions_dir = out_path / "decisions"
+
+    summaries_dir.mkdir(parents=True, exist_ok=True)
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    if log_decisions:
+        decisions_dir.mkdir(parents=True, exist_ok=True)
+
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     runs = []
@@ -337,11 +350,11 @@ def evaluate_weights(
             "weights": weights,
         }
 
-        summary_file = out_path / f"{label}_summary_{timestamp}.json"
+        summary_file = summaries_dir / f"{label}_summary_{timestamp}.json"
         with open(summary_file, "w", encoding="utf-8") as f:
             json.dump(summary, f, indent=2)
 
-        csv_file = out_path / f"{label}_runs_{timestamp}.csv"
+        csv_file = runs_dir / f"{label}_runs_{timestamp}.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(["run", "won", "ante_num", "blinds_cleared", "final_score", "duration_sec"])
@@ -349,7 +362,7 @@ def evaluate_weights(
                 writer.writerow([idx, r["won"], r["ante_num"], r["blinds_cleared"], r["final_score"], r["duration_sec"]])
 
         if log_decisions:
-            logs_file = out_path / f"{label}_decisions_{timestamp}.json"
+            logs_file = decisions_dir / f"{label}_decisions_{timestamp}.json"
             with open(logs_file, "w", encoding="utf-8") as f:
                 json.dump(
                     [{"run": idx, "won": r["won"], "ante_num": r["ante_num"], "decisions": r["decision_log"]} for idx, r in enumerate(runs, start=1)],
@@ -363,10 +376,9 @@ def evaluate_weights(
         f"Avg Ante Reached:  {summary.get('avg_ante', 0.0)}\n"
         f"Avg Blinds Cleared:{summary.get('avg_blinds_cleared', 0.0)} / 24\n"
         f"Avg Final Score:   {summary.get('avg_final_score', 0.0):,.0f}\n"
-        f"Saved results to:  {out_path.resolve()}\n"
+        f"Saved results to:  {out_path.resolve()} ({{summaries, runs, decisions}})\n"
     )
     return summary
-
 
 if __name__ == "__main__":
     client = BalatroClient()
