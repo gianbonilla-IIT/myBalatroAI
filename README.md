@@ -24,10 +24,13 @@ Before running the bot, install the required modding and Python tools listed in 
 
 ### Local BalatroBot Mod Patches
 
-To prevent upstream BalatroBot Lua crashes during unattended multi-run benchmarks, two small local patches are applied inside `%AppData%\Balatro\Mods\balatrobot\src\lua\endpoints\`:
+To prevent upstream BalatroBot Lua crashes and RPC timeouts during unattended multi-run benchmarks, two small local patches are applied inside `%AppData%\Balatro\Mods\balatrobot\src\lua\endpoints\`:
 
 * **`start.lua` compatibility fix:** If using a newer Steamodded build with BalatroBot v1.5.2, ensure `G.GAME.viewed_back` is initialized before `:change_to(...)` in `Mods\balatrobot\src\lua\endpoints\start.lua`.
-* **`pack.lua` nil-guard & Spectral pack hotfix:** In `Mods\balatrobot\src\lua\endpoints\pack.lua`, selecting **Black Hole** (`c_black_hole`) or **The Soul** (`c_soul`) inside Celestial/Arcana packs can trigger an `attempt to index field 'cards' (a nil value)` crash when `G.pack_cards` dissolves mid-transition or when `needs_hand` only inspects `cards[1]`. Guard `G.pack_cards.cards` checks across the async selection callbacks and exempt `c_black_hole` and `c_soul` from waiting on `G.hand` deal animations so the bot can safely use Black Hole when it appears.
+* **`pack.lua` nil-guard, Spectral pack & Blind-Skip hotfix:** In `Mods\balatrobot\src\lua\endpoints\pack.lua`:
+  * Guard `G.pack_cards.cards` checks across the async selection callbacks to prevent `attempt to index field 'cards' (a nil value)` crashes when packs dissolve mid-transition.
+  * Inspect the actual selected card rather than `cards[1]` and exempt **Black Hole** (`c_black_hole`) and **The Soul** (`c_soul`) from waiting on `G.hand` deal animations inside Celestial/Arcana packs.
+  * Expand pack completion checks beyond `G.STATES.SHOP` to also accept `G.STATES.BLIND_SELECT` and `G.STATES.SELECTING_HAND` so booster packs opened via Blind Skip tags (e.g., Charm Tag, Ethereal Tag) return cleanly without timing out.
 
 ## Launching the BalatroBot Server
 
