@@ -759,9 +759,14 @@ def handle_booster_pack(
             best_score = sc
             best_idx = i
 
-    if best_score < 0:
+    has_hologram = any(j.get("key") == "j_hologram" for j in jokers)
+    if best_score < 0 or (
+        pack_cards[best_idx].get("set") in ("DEFAULT", "ENHANCED")
+        and best_score < 4.5
+        and not has_hologram
+    ):
         if verbose:
-            print("    [PACK] No valid playable pack card -> skip")
+            print(f"    [PACK] No high-value pack card (best_score={best_score:.1f}) -> skip")
         if decision_log is not None:
             decision_log.append(("PACK_SKIP",))
         return client.rpc("pack", {"skip": True})

@@ -1,5 +1,6 @@
 from scoring import _edition
 from collections import Counter
+from scoring import RANK_ORDER, _edition, _enhancement, _seal, _card_rank, _card_suit
 
 # Baseline hand-crafted weights (Chromosome 0)
 BASE_WEIGHTS = {
@@ -340,7 +341,77 @@ def score_shop_card(
             return weights["w_planet"] * 1.25
         if "arcana" in key:
             return weights["w_tarot"] * 1.1
+        if "standard" in key:
+            has_hologram = state is not None and any(
+                j.get("key") == "j_hologram" for j in state.get("jokers", {}).get("cards", [])
+            )
+            return (weights["w_x_mult"] * 0.55) if has_hologram else 5.5
         return 7.0
+    if card_set in ("DEFAULT", "ENHANCED"):
+        ed = _edition(item)
+        enh = _enhancement(item)
+        seal = _seal(item)
+        rank = _card_rank(item)
+        suit = _card_suit(item)
+
+        # Start low so plain unenhanced cards do not bloat the deck
+        val = 1.5
+
+        # 1. Editions (highest permanent value)
+        if ed == "POLYCHROME":
+            val += weights["w_x_mult"] * 0.45
+        elif ed == "HOLO":
+            val += weights["w_flat_mult"] * 1.6
+        elif ed == "FOIL":
+            val += weights["w_chips"] * 5.0
+
+        # 2. Seals (Red = retrigger, Purple = Tarot gen, Blue = Planet gen, Gold = $3)
+        if seal == "RED":
+            val += 7.5
+        elif seal == "PURPLE":
+            val += 6.0
+        elif seal == "BLUE":
+            val += 5.5
+        elif seal == "GOLD":
+            val += 3.5
+
+        # 3. Enhancements (Glass > Steel > Lucky > Mult > Bonus > Wild > Stone/Gold)
+        enh_bonuses = {
+            "GLASS": 6.5,
+            "STEEL": 6.0,
+            "LUCKY": 4.5,
+            "MULT": 4.0,
+            "BONUS": 3.0,
+            "WILD": 3.0,
+            "GOLD": 2.5,
+            "STONE": 1.5,
+        }
+        if enh:
+            val += enh_bonuses.get(enh, 2.0)
+
+        # 4. Build & Rank/Suit Synergy (only matters if card has a buff or matches a core build)
+        if state is not None:
+            joker_keys = {j.get("key", "") for j in state.get("jokers", {}).get("cards", [])}
+            dom_suit, _ = get_dominant_suit(state)
+            preferred = get_preferred_hand_archetype(state)
+
+            if dom_suit and (suit == dom_suit or enh == "WILD"):
+                val += 2.0 if preferred == "Flush" else 1.0
+
+            if "j_baron" in joker_keys and rank == "K":
+                val += 5.0
+            elif "j_shoot_the_moon" in joker_keys and rank == "Q":
+                val += 4.0
+            elif (joker_keys & {"j_photograph", "j_triboulet", "j_sock_and_buskin", "j_scary_face", "j_smiley"}) and rank in ("J", "Q", "K"):
+                val += 3.0
+            elif "j_wee" in joker_keys and rank == "2":
+                val += 4.5
+            elif (joker_keys & {"j_hack", "j_fibonacci"}) and rank in ("A", "2", "3", "5"):
+                val += 2.5
+            elif RANK_ORDER.get(rank, 0) >= 13:  # Ace or King baseline tie-breaker
+                val += 0.8
+
+        return val
     return 4.0
 
 def evaluate_build(jokers: list[dict], money: int, ante_num: int, weights: dict) -> float:
