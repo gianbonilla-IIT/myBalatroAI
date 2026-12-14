@@ -515,20 +515,27 @@ def evaluate_build(
     return joker_score + synergy_score + money_score
 
 
-def score_tag(tag_name: str, state: dict, weights: dict) -> float:
-    """
-    Evaluate whether skipping a Small or Big Blind for its Tag is worthwhile.
-    Only skip for:
-      1. Investment Tag (any Ante)
-      2. Holographic Tag in early Antes (Ante 1 to 3)
-      3. Any tag when holding Throwback (j_throwback), which gains +0.25 XMult per skip
-    """
+GOOD_THROWBACK_TAGS = {
+    "Investment Tag",
+    "Economy Tag",
+    "D6 Tag",
+    "Coupon Tag",
+    "Polychrome Tag",
+    "Holographic Tag",
+    "Foil Tag",
+    "Rare Tag",
+    "Uncommon Tag",
+    "Negative Tag",
+    "Double Tag",
+}
+
+def score_tag(tag_name: str, state: dict, weights: dict) -> float:          # Evaluate whether skipping a Small or Big Blind for its Tag is worthwhile.
     ante_num = state.get("ante_num", 1)
     jokers = state.get("jokers", {}).get("cards", [])
     has_throwback = any(j.get("key") == "j_throwback" for j in jokers)
     threshold = weights.get("w_skip_threshold", 15.0)
 
-    # 1. Investment Tag is always worth skipping for
+    # 1. Investment Tag is worthwhile on any build
     if tag_name == "Investment Tag":
         return threshold + 7.0
 
@@ -536,8 +543,8 @@ def score_tag(tag_name: str, state: dict, weights: dict) -> float:
     if tag_name == "Holographic Tag" and ante_num <= 3:
         return threshold + 5.0
 
-    # 3. Holding Throwback encourages skipping Small/Big Blinds to scale XMult
-    if has_throwback:
+    # 3. Holding Throwback: skip for high-value economy/shop/Joker tags, not booster-pack tags
+    if has_throwback and tag_name in GOOD_THROWBACK_TAGS:
         return threshold + 4.0
 
     return 0.0
