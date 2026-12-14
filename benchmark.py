@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from client import BalatroClient
-from heuristics import BASE_WEIGHTS, score_tag
+from heuristics import BASE_WEIGHTS, get_optimal_joker_order, score_tag
 from scoring import RANK_ORDER, _card_rank, evaluate_poker_hand
 from search import (
     CONSUMABLE_TARGET_COUNTS,
