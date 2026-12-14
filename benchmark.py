@@ -198,7 +198,10 @@ def run_single_episode(
         elif phase == "SHOP":
             raw = run_shop_hill_climbing(client, state, weights, decision_log if log_decisions else None, verbose=verbose)
 
-        elif phase == "SMODS_BOOSTER_OPENED":
+        elif "BOOSTER" in phase or "PACK" in phase:
+            time.sleep(0.35)
+            raw = client.rpc("gamestate")
+            state = client.get_public_state(raw)
             raw = handle_booster_pack(client, state, weights, decision_log if log_decisions else None, verbose=verbose)
 
         else:

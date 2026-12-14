@@ -487,6 +487,9 @@ def run_shop_hill_climbing(
             elif act_type == "reroll":
                 reroll_failed = True
             raw_state = client.rpc("gamestate")
+            # If the booster pack actually opened right as the RPC timed out, let handle_booster_pack resolve it
+            if "BOOSTER" in raw_state.get("state", "") or "PACK" in raw_state.get("state", ""):
+                return raw_state
             state = client.get_public_state(raw_state)
             continue
 
@@ -498,7 +501,7 @@ def run_shop_hill_climbing(
             c_set = cons.get("set", "")
             c_key = cons.get("key", "")
             if c_set == "PLANET" or (c_set in ("TAROT", "SPECTRAL") and c_key not in CONSUMABLE_TARGET_COUNTS):
-                if c_key == "c_judgement" and len(state.get("jokers", {}).get("cards", [])) >= joker_limit:
+                if c_key in ("c_judgement", "c_soul") and len(state.get("jokers", {}).get("cards", [])) >= joker_limit:
                     continue
                 if verbose:
                     print(f"    [SHOP] Using consumable [{c_set}: {c_key}]")
@@ -520,6 +523,10 @@ def run_shop_hill_climbing(
             raw_state = client.rpc("rearrange", {"jokers": optimal_order})
         except Exception:
             pass
+
+    # Do not leave the shop if a booster pack is currently open or opening
+    if "BOOSTER" in state.get("state", "") or "PACK" in state.get("state", ""):
+        return raw_state if raw_state is not None else client.rpc("gamestate")
 
     if decision_log is not None:
         decision_log.append(("SHOP", "next_round"))
