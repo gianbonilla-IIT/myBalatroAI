@@ -10,6 +10,9 @@ import csv
 import json
 import time
 import requests
+import random
+import string
+
 from datetime import datetime
 from pathlib import Path
 
@@ -24,6 +27,11 @@ from search import (
     handle_booster_pack,
     run_shop_hill_climbing,
 )
+
+def generate_random_seed() -> str:
+    # Balatro seeds use 8 uppercase alphanumeric characters (excluding 0/O or standard A-Z0-9)
+    alphabet = "123456789ABCDEFGHIJKLMNPQRSTUVWXYZ"
+    return "".join(random.choices(alphabet, k=8))
 
 RESULTS_DIR = "results"
 SUMMARIES_DIR = os.path.join(RESULTS_DIR, "summaries")
@@ -42,7 +50,8 @@ def run_single_episode(
     """
     t0 = time.perf_counter()
     client.rpc("menu")
-    raw = client.rpc("start", {"deck": "RED", "stake": "WHITE"})
+    run_seed = "".join(random.choices("123456789ABCDEFGHIJKLMNPQRSTUVWXYZ", k=8))
+    raw = client.rpc("start", {"deck": "RED", "stake": "WHITE", "seed": run_seed})
     state = client.get_public_state(raw)
 
     blinds_cleared = 0
