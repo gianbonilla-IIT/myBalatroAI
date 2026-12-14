@@ -1,5 +1,6 @@
 import itertools
 import random
+import time
 from client import BalatroClient
 from scoring import (
     RANK_ORDER,
@@ -594,7 +595,11 @@ def run_shop_hill_climbing(
                 failed_card_indices.clear()
         except Exception as exc:
             if verbose:
-                print(f"    [SHOP] Action {act_type} (idx={idx}) stalled/failed ({exc}); skipping item...")
+                print(f"    [SHOP] Action {act_type} (idx={idx}) stalled/failed ({exc}); verifying state...")
+            time.sleep(0.5)
+            raw_state = client.rpc("gamestate")
+            if "BOOSTER" in raw_state.get("state", "") or "PACK" in raw_state.get("state", ""):
+                return raw_state
             if act_type == "buy_card" and idx is not None:
                 failed_card_indices.add(idx)
             elif act_type == "swap_joker" and isinstance(idx, tuple):
@@ -605,10 +610,6 @@ def run_shop_hill_climbing(
                 failed_pack_indices.add(idx)
             elif act_type == "reroll":
                 reroll_failed = True
-            raw_state = client.rpc("gamestate")
-            # If the booster pack actually opened right as the RPC timed out, let handle_booster_pack resolve it
-            if "BOOSTER" in raw_state.get("state", "") or "PACK" in raw_state.get("state", ""):
-                return raw_state
             state = client.get_public_state(raw_state)
             continue
 
@@ -795,8 +796,21 @@ def handle_booster_pack(
         return client.rpc("pack", params)
     except Exception as exc:
         if verbose:
-            print(f"    [PACK] Pack pick stalled/failed ({exc}); recovering gamestate...")
+            print(f"    [PACK] Pack pick RPC stalled ({exc}); checking if pick already resolved...")
+        time.sleep(1.5)
         raw = client.rpc("gamestate")
-        if raw.get("state") == "SMODS_BOOSTER_OPENED":
-            return client.rpc("pack", {"skip": True})
+        # If Black Hole / pack card already resolved, pack.cards will be empty or state will have left SMODS_BOOSTER_OPENED
+        for _ in range(4):
+            if raw.get("state") != "SMODS_BOOSTER_OPENED" or not raw.get("pack", {}).get("cards"):
+                time.sleep(0.5)
+                return client.rpc("gamestate")
+            time.sleep(0.8)
+            raw = client.rpc("gamestate")
+
+        # Only skip if cards are genuinely still sitting unpicked in the pack
+        if raw.get("state") == "SMODS_BOOSTER_OPENED" and raw.get("pack", {}).get("cards"):
+            try:
+                return client.rpc("pack", {"skip": True})
+            except Exception:
+                return client.rpc("gamestate")
         return raw
