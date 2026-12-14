@@ -408,6 +408,28 @@ def run_shop_hill_climbing(
                     best_val = new_val
                     best_action = ("reroll", None)
 
+        # Neighbor 6: Swap (sell an owned non-eternal Joker to buy a stronger shop Joker)
+        if len(jokers) >= joker_limit:
+            for s_idx, item in enumerate(shop_cards):
+                if s_idx in failed_card_indices or item.get("set") != "JOKER":
+                    continue
+                if _mod_field(item, "edition") == "NEGATIVE":
+                    continue  # Already handled by buy_card without needing a sell
+                buy_cost = _cost_field(item, "buy", 999)
+
+                for j_idx, owned in enumerate(jokers):
+                    if _mod_field(owned, "eternal", False):
+                        continue
+                    sell_val = _cost_field(owned, "sell", 0)
+                    if money + sell_val < buy_cost:
+                        continue
+
+                    sim_jokers = [other for idx, other in enumerate(jokers) if idx != j_idx] + [item]
+                    new_val = evaluate_build(sim_jokers, money + sell_val - buy_cost, ante_num, weights)
+                    if new_val > best_val:
+                        best_val = new_val
+                        best_action = ("swap_joker", (j_idx, s_idx))
+
         act_type, idx = best_action
         if act_type == "leave":
             break
@@ -420,6 +442,11 @@ def run_shop_hill_climbing(
                 item_info = f" [{vouchers[idx].get('key')}]"
             elif act_type == "buy_pack" and idx is not None and idx < len(packs):
                 item_info = f" [{packs[idx].get('key')}]"
+            elif act_type == "swap_joker" and isinstance(idx, tuple):
+                j_idx, s_idx = idx
+                sold_key = jokers[j_idx].get("key") if j_idx < len(jokers) else "?"
+                bought_key = shop_cards[s_idx].get("key") if s_idx < len(shop_cards) else "?"
+                item_info = f" [sell {sold_key} -> buy {bought_key}]"
             print(f"    [SHOP] {act_type} (idx={idx}){item_info} | Build: {current_val:.1f} -> {best_val:.1f} | ${money}")
 
         if decision_log is not None:
@@ -437,6 +464,12 @@ def run_shop_hill_climbing(
                 return raw_state
             elif act_type == "sell_joker":
                 raw_state = client.rpc("sell", {"joker": idx})
+            elif act_type == "swap_joker":
+                j_idx, s_idx = idx
+                raw_state = client.rpc("sell", {"joker": j_idx})
+                state = client.get_public_state(raw_state)
+                raw_state = client.rpc("buy", {"card": s_idx})
+                failed_card_indices.clear()
             elif act_type == "reroll":
                 raw_state = client.rpc("reroll")
                 failed_card_indices.clear()
@@ -445,6 +478,8 @@ def run_shop_hill_climbing(
                 print(f"    [SHOP] Action {act_type} (idx={idx}) stalled/failed ({exc}); skipping item...")
             if act_type == "buy_card" and idx is not None:
                 failed_card_indices.add(idx)
+            elif act_type == "swap_joker" and isinstance(idx, tuple):
+                failed_card_indices.add(idx[1])
             elif act_type == "buy_voucher" and idx is not None:
                 failed_voucher_indices.add(idx)
             elif act_type == "buy_pack" and idx is not None:

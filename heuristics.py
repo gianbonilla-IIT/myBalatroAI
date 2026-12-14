@@ -2,18 +2,25 @@ from scoring import _edition
 
 # Baseline hand-crafted weights (Chromosome 0)
 BASE_WEIGHTS = {
-    "w_chips": 1.0,           # Value of chip-focused jokers
-    "w_flat_mult": 4.0,       # Value of flat +Mult jokers
-    "w_x_mult": 25.0,         # Value of multiplicative XMult jokers
-    "w_econ_joker": 14.0,     # Value of economy / utility jokers
-    "w_money": 1.5,           # Value per $1 kept (especially up to the $25 interest cap)
+    "w_chips": 1.1,           # Value of chip-focused jokers
+    "w_flat_mult": 4.5,       # Value of strong/scaling +Mult jokers
+    "w_x_mult": 28.0,         # Value of multiplicative XMult jokers
+    "w_econ_joker": 11.0,     # Value of economy / utility jokers (decays after Ante 2)
+    "w_money": 1.3,           # Value per $1 kept (up to the $25 interest cap)
     "w_planet": 8.0,          # Value of upgrading a poker hand via Planet
     "w_tarot": 5.0,           # Value of Tarot enhancement / utility cards
     "w_voucher": 16.0,        # Value of permanent Vouchers
     "w_discard_bias": 0.90,   # Risk factor applied to expected post-discard score gain
     "w_skip_threshold": 15.0, # Minimum tag score required to skip Small/Big Blind
     "w_reroll_prior": 10.0,   # Expected value of seeing fresh shop cards on a reroll
-    "w_synergy": 12.0,        # Bonus multiplier for cohesive Joker archetypes & combo pairs
+    "w_synergy": 14.0,        # Bonus multiplier for cohesive Joker archetypes & combo pairs
+}
+
+WEAK_FLAT_MULT_JOKERS = {
+    "j_joker", "j_greedy_joker", "j_lusty_joker", "j_wrathful_joker",
+    "j_gluttenous_joker", "j_jolly", "j_zany", "j_mad", "j_crazy",
+    "j_droll", "j_half", "j_mystic_summit", "j_misprint",
+    "j_gros_michel", "j_popcorn",
 }
 
 # Categorized Joker archetypes for build evaluation in the shop
@@ -79,19 +86,29 @@ def score_joker(joker: dict, weights: dict, ante_num: int = 1) -> float:
     ed = _edition(joker)
     val = 6.0  # Baseline floor for any Joker
 
+    # --- Archetype & Ante-scaling valuation ---
     if key in XMULT_JOKERS:
-        # XMult scales strongly in mid-to-late Antes
-        val = weights["w_x_mult"] * (1.0 + 0.1 * max(0, ante_num - 1))
+        # XMult scales strongly as blind targets ramp up
+        val = weights["w_x_mult"] * (1.0 + 0.15 * max(0, ante_num - 1))
+    elif key in WEAK_FLAT_MULT_JOKERS:
+        # Starter / temporary flat +Mult falls off after Ante 2
+        ante_decay = 1.0 if ante_num <= 2 else 0.65
+        val = weights["w_flat_mult"] * 2.5 * ante_decay
     elif key in FLAT_MULT_JOKERS:
-        val = weights["w_flat_mult"] * 4.0
+        val = weights["w_flat_mult"] * 4.5
     elif key in CHIP_JOKERS:
         val = weights["w_chips"] * 14.0
     elif key in ECON_UTIL_JOKERS:
-        # Economy jokers are worth more early in the run
-        early_bonus = 1.3 if ante_num <= 3 else 0.7
-        val = weights["w_econ_joker"] * early_bonus
+        # Econ/util jokers are for early setup, then replaced by scoring jokers in Ante 3+
+        if ante_num == 1:
+            mult_factor = 1.15
+        elif ante_num == 2:
+            mult_factor = 0.85
+        else:
+            mult_factor = 0.45
+        val = weights["w_econ_joker"] * mult_factor
 
-    # Edition bonuses
+    # --- Edition bonuses ---
     if ed == "NEGATIVE":
         val += 18.0  # Effectively a free Joker slot
     elif ed == "POLYCHROME":
@@ -101,7 +118,7 @@ def score_joker(joker: dict, weights: dict, ante_num: int = 1) -> float:
     elif ed == "FOIL":
         val += weights["w_chips"] * 10.0
 
-    # Penalize rental/perishable slightly (safe against empty Lua table [])
+    # --- Penalize rental/perishable slightly (safe against empty Lua table []) ---
     raw_mod = joker.get("modifier")
     mod = raw_mod if isinstance(raw_mod, dict) else {}
     if mod.get("rental"):
