@@ -1,0 +1,256 @@
+{
+  "timestamp": "20261215_135000",
+  "current_temperature": 2.6363,
+  "best_fitness": 75.56,
+  "best_stats": {
+    "completed_runs": 6,
+    "wins": 1,
+    "win_rate_pct": 16.67,
+    "avg_ante": 6.0,
+    "avg_blinds_cleared": 14.83,
+    "avg_final_score": 63096.83,
+    "fitness": 75.56
+  },
+  "best_weights": {
+    "w_chips": 1.1,
+    "w_flat_mult": 2.3985,
+    "w_x_mult": 30.654,
+    "w_x_mult_ante_scale": 0.22,
+    "w_flat_ante_decay": 0.1018,
+    "w_econ_joker": 11.0,
+    "w_money": 1.6285,
+    "w_planet": 6.9692,
+    "w_tarot": 6.0353,
+    "w_voucher": 16.0,
+    "w_discard_bias": 0.9,
+    "w_skip_threshold": 15.0,
+    "w_reroll_prior": 9.3455,
+    "w_synergy": 15.314
+  },
+  "history": [
+    {
+      "iteration": 0,
+      "temperature": 4.0,
+      "accepted": true,
+      "fitness": 49.1882,
+      "best_fitness": 49.1882,
+      "stats": {
+        "completed_runs": 6,
+        "wins": 0,
+        "win_rate_pct": 0.0,
+        "avg_ante": 4.83,
+        "avg_blinds_cleared": 12.5,
+        "avg_final_score": 11389.17,
+        "fitness": 49.1882
+      },
+      "weights": {
+        "w_chips": 1.1,
+        "w_flat_mult": 4.8269,
+        "w_x_mult": 30.5836,
+        "w_x_mult_ante_scale": 0.22,
+        "w_flat_ante_decay": 0.14,
+        "w_econ_joker": 11.0,
+        "w_money": 1.3,
+        "w_planet": 6.9692,
+        "w_tarot": 6.0353,
+        "w_voucher": 16.0,
+        "w_discard_bias": 0.9,
+        "w_skip_threshold": 15.0,
+        "w_reroll_prior": 9.3455,
+        "w_synergy": 15.9728
+      }
+    },
+    {
+      "iteration": 1,
+      "temperature": 4.0,
+      "accepted": true,
+      "fitness": 56.7648,
+      "best_fitness": 56.7648,
+      "stats": {
+        "completed_runs": 6,
+        "wins": 0,
+        "win_rate_pct": 0.0,
+        "avg_ante": 5.33,
+        "avg_blinds_cleared": 14.67,
+        "avg_final_score": 15473.83,
+        "fitness": 56.7648
+      },
+      "weights": {
+        "w_chips": 1.1,
+        "w_flat_mult": 6.1968,
+        "w_x_mult": 30.654,
+        "w_x_mult_ante_scale": 0.22,
+        "w_flat_ante_decay": 0.14,
+        "w_econ_joker": 11.0,
+        "w_money": 1.6285,
+        "w_planet": 6.9692,
+        "w_tarot": 6.0353,
+        "w_voucher": 16.0,
+        "w_discard_bias": 0.9,
+        "w_skip_threshold": 15.0,
+        "w_reroll_prior": 9.3455,
+        "w_synergy": 15.9728
+      }
+    },
+    {
+      "iteration": 2,
+      "temperature": 3.68,
+      "accepted": false,
+      "fitness": 38.1283,
+      "best_fitness": 56.7648,
+      "stats": {
+        "completed_runs": 6,
+        "wins": 0,
+        "win_rate_pct": 0.0,
+        "avg_ante": 3.83,
+        "avg_blinds_cleared": 9.5,
+        "avg_final_score": 8642.33,
+        "fitness": 38.1283
+      },
+      "weights": {
+        "w_chips": 1.1,
+        "w_flat_mult": 6.1968,
+        "w_x_mult": 32.393,
+        "w_x_mult_ante_scale": 0.22,
+        "w_flat_ante_decay": 0.14,
+        "w_econ_joker": 11.0,
+        "w_money": 1.6285,
+        "w_planet": 6.9692,
+        "w_tarot": 6.1673,
+        "w_voucher": 16.0,
+        "w_discard_bias": 0.9,
+        "w_skip_threshold": 15.0,
+        "w_reroll_prior": 10.8251,
+        "w_synergy": 15.9728
+      }
+    },
+    {
+      "iteration": 3,
+      "temperature": 3.3856,
+      "accepted": true,
+      "fitness": 75.56,
+      "best_fitness": 75.56,
+      "stats": {
+        "completed_runs": 6,
+        "wins": 1,
+        "win_rate_pct": 16.67,
+        "avg_ante": 6.0,
+        "avg_blinds_cleared": 14.83,
+        "avg_final_score": 63096.83,
+        "fitness": 75.56
+      },
+      "weights": {
+        "w_chips": 1.1,
+        "w_flat_mult": 2.3985,
+        "w_x_mult": 30.654,
+        "w_x_mult_ante_scale": 0.22,
+        "w_flat_ante_decay": 0.1018,
+        "w_econ_joker": 11.0,
+        "w_money": 1.6285,
+        "w_planet": 6.9692,
+        "w_tarot": 6.0353,
+        "w_voucher": 16.0,
+        "w_discard_bias": 0.9,
+        "w_skip_threshold": 15.0,
+        "w_reroll_prior": 9.3455,
+        "w_synergy": 15.314
+      }
+    },
+    {
+      "iteration": 4,
+      "temperature": 3.1148,
+      "accepted": false,
+      "fitness": 22.8117,
+      "best_fitness": 75.56,
+      "stats": {
+        "completed_runs": 6,
+        "wins": 0,
+        "win_rate_pct": 0.0,
+        "avg_ante": 2.5,
+        "avg_blinds_cleared": 5.33,
+        "avg_final_score": 4400.33,
+        "fitness": 22.8117
+      },
+      "weights": {
+        "w_chips": 1.1,
+        "w_flat_mult": 2.0,
+        "w_x_mult": 30.654,
+        "w_x_mult_ante_scale": 0.1854,
+        "w_flat_ante_decay": 0.1018,
+        "w_econ_joker": 11.0,
+        "w_money": 1.7608,
+        "w_planet": 6.9692,
+        "w_tarot": 6.0353,
+        "w_voucher": 16.0,
+        "w_discard_bias": 0.9,
+        "w_skip_threshold": 15.0,
+        "w_reroll_prior": 9.3455,
+        "w_synergy": 15.314
+      }
+    },
+    {
+      "iteration": 5,
+      "temperature": 2.8656,
+      "accepted": false,
+      "fitness": 45.216,
+      "best_fitness": 75.56,
+      "stats": {
+        "completed_runs": 6,
+        "wins": 0,
+        "win_rate_pct": 0.0,
+        "avg_ante": 4.33,
+        "avg_blinds_cleared": 11.5,
+        "avg_final_score": 12939.67,
+        "fitness": 45.216
+      },
+      "weights": {
+        "w_chips": 1.1,
+        "w_flat_mult": 2.3985,
+        "w_x_mult": 33.2376,
+        "w_x_mult_ante_scale": 0.22,
+        "w_flat_ante_decay": 0.1018,
+        "w_econ_joker": 11.0,
+        "w_money": 1.6285,
+        "w_planet": 5.9384,
+        "w_tarot": 6.0353,
+        "w_voucher": 16.0,
+        "w_discard_bias": 0.9,
+        "w_skip_threshold": 15.0,
+        "w_reroll_prior": 8.691,
+        "w_synergy": 15.314
+      }
+    },
+    {
+      "iteration": 6,
+      "temperature": 2.6363,
+      "accepted": false,
+      "fitness": 42.1661,
+      "best_fitness": 75.56,
+      "stats": {
+        "completed_runs": 5,
+        "wins": 0,
+        "win_rate_pct": 0.0,
+        "avg_ante": 4.2,
+        "avg_blinds_cleared": 10.6,
+        "avg_final_score": 8554.6,
+        "fitness": 42.1661
+      },
+      "weights": {
+        "w_chips": 1.1,
+        "w_flat_mult": 2.3985,
+        "w_x_mult": 29.9981,
+        "w_x_mult_ante_scale": 0.22,
+        "w_flat_ante_decay": 0.1018,
+        "w_econ_joker": 11.0,
+        "w_money": 1.6285,
+        "w_planet": 6.9692,
+        "w_tarot": 6.0353,
+        "w_voucher": 16.0,
+        "w_discard_bias": 0.9,
+        "w_skip_threshold": 16.3024,
+        "w_reroll_prior": 10.7877,
+        "w_synergy": 15.314
+      }
+    }
+  ]
+}
