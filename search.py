@@ -1023,10 +1023,14 @@ def run_shop_hill_climbing(
                     decision_log.append(("USE_CONSUMABLE", c_key))
                 try:
                     raw_state = client.rpc("use", {"consumable": c_idx})
+                    time.sleep(0.2)
+                    raw_state = client.rpc("gamestate")
                     state = client.get_public_state(raw_state)
                 except Exception as exc:
                     if verbose:
                         print(f"    [SHOP] Postponing consumable {c_key} ({exc})")
+                    raw_state = client.rpc("gamestate")
+                    state = client.get_public_state(raw_state)
                 break
 
     # Optimize Joker order (including Ceremonial Dagger protection) before leaving the shop
@@ -1035,11 +1039,17 @@ def run_shop_hill_climbing(
     if optimal_order != list(range(len(jokers_final))) and len(jokers_final) > 1:
         try:
             raw_state = client.rpc("rearrange", {"jokers": optimal_order})
+            time.sleep(0.1)
         except Exception:
             pass
 
-    if "BOOSTER" in state.get("state", "") or "PACK" in state.get("state", ""):
-        return raw_state if raw_state is not None else client.rpc("gamestate")
+    # Let pending shop/consumable UI events settle and verify we are still in SHOP
+    time.sleep(0.2)
+    raw_state = client.rpc("gamestate")
+    state = client.get_public_state(raw_state)
+
+    if state.get("state", "") != "SHOP":
+        return raw_state
 
     if decision_log is not None:
         decision_log.append(("SHOP", "next_round"))
