@@ -49,7 +49,7 @@ def run_single_episode(
 ) -> dict:
     """
     Play one complete run from Ante 1 Small Blind to Ante 8 Boss Blind (or Game Over).
-    Returns metrics (including both `final_score` and `peak_chips`) and optional decision trace.
+    Returns metrics (including `final_score`, `peak_chips`, and `final_jokers`) and optional decision trace.
     """
     t0 = time.perf_counter()
     client.rpc("menu")
@@ -348,10 +348,20 @@ def run_single_episode(
     if final_chips > peak_chips:
         peak_chips = final_chips
 
+    final_jokers = [
+        {
+            "key": j.get("key"),
+            "label": j.get("label"),
+            "edition": j.get("modifier", {}).get("edition") if isinstance(j.get("modifier"), dict) else None,
+            "ability": j.get("ability"),
+        }
+        for j in state.get("jokers", {}).get("cards", [])
+    ]
+
     if won:
         Path(ANNEALING_DEBUG_DIR).mkdir(parents=True, exist_ok=True)
         debug_path = os.path.join(ANNEALING_DEBUG_DIR, "win_debug.jsonl")
-        debug_entry = win_debug_info or {
+        debug_entry = dict(win_debug_info) if win_debug_info else {
             "trigger": "post_loop_ante_gt_8",
             "seed": run_seed,
             "final_phase": state.get("state"),
@@ -361,6 +371,7 @@ def run_single_episode(
             "peak_chips": peak_chips,
             "blinds": state.get("blinds"),
         }
+        debug_entry["final_jokers"] = final_jokers
         needs_leading_newline = False
         if os.path.exists(debug_path) and os.path.getsize(debug_path) > 0:
             with open(debug_path, "rb") as rf:
@@ -371,7 +382,6 @@ def run_single_episode(
                 df.write("\n")
             df.write(json.dumps(debug_entry) + "\n")
 
-
     return {
         "seed": run_seed,
         "won": won,
@@ -380,6 +390,7 @@ def run_single_episode(
         "final_score": final_chips,
         "peak_chips": peak_chips,
         "duration_sec": round(elapsed_sec, 2),
+        "final_jokers": final_jokers,
         "decision_log": decision_log,
     }
 
@@ -451,6 +462,9 @@ def evaluate_weights(
             f"Time: {res['duration_sec']}s | "
             f"Win Rate: {win_rate_so_far:.1f}%"
         )
+        if res["won"]:
+            joker_keys_str = ", ".join(j["key"] for j in res.get("final_jokers", []) if j.get("key"))
+            print(f"    -> Winning Loadout: [{joker_keys_str}]")
 
         completed_count = max(1, len(runs))
         summary = {
@@ -475,15 +489,26 @@ def evaluate_weights(
         csv_file = runs_dir / f"{label}_runs_{timestamp}.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
-            writer.writerow(["run", "won", "ante_num", "blinds_cleared", "peak_chips", "final_score", "duration_sec"])
+            writer.writerow(["run", "seed", "won", "ante_num", "blinds_cleared", "peak_chips", "final_score", "duration_sec", "final_jokers"])
             for idx, r in enumerate(runs, start=1):
-                writer.writerow([idx, r["won"], r["ante_num"], r["blinds_cleared"], r.get("peak_chips", r["final_score"]), r["final_score"], r["duration_sec"]])
+                jokers_col = ";".join(j["key"] for j in r.get("final_jokers", []) if j.get("key")) if r["won"] else ""
+                writer.writerow([idx, r.get("seed", ""), r["won"], r["ante_num"], r["blinds_cleared"], r.get("peak_chips", r["final_score"]), r["final_score"], r["duration_sec"], jokers_col])
 
         if log_decisions:
             logs_file = decisions_dir / f"{label}_decisions_{timestamp}.json"
             with open(logs_file, "w", encoding="utf-8") as f:
                 json.dump(
-                    [{"run": idx, "won": r["won"], "ante_num": r["ante_num"], "decisions": r["decision_log"]} for idx, r in enumerate(runs, start=1)],
+                    [
+                        {
+                            "run": idx,
+                            "seed": r.get("seed", ""),
+                            "won": r["won"],
+                            "ante_num": r["ante_num"],
+                            "final_jokers": r.get("final_jokers", []) if r["won"] else [],
+                            "decisions": r["decision_log"],
+                        }
+                        for idx, r in enumerate(runs, start=1)
+                    ],
                     f,
                     indent=2,
                 )
