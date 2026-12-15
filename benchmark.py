@@ -48,7 +48,7 @@ def run_single_episode(
 ) -> dict:
     """
     Play one complete run from Ante 1 Small Blind to Ante 8 Boss Blind (or Game Over).
-    Returns metrics and optional decision trace.
+    Returns metrics (including both `final_score` and `peak_chips`) and optional decision trace.
     """
     t0 = time.perf_counter()
     client.rpc("menu")
@@ -58,12 +58,17 @@ def run_single_episode(
 
     blinds_cleared = 0
     last_round_chips = 0
+    peak_chips = 0
     decision_log = []
     played_hand_types_this_round: list[str] = []
     postponed_consumable_ids: set[str] = set()
     won_episode = False
 
     while state["state"] != "GAME_OVER":
+        cur_round_chips = int(state.get("round", {}).get("chips", 0) or 0)
+        if cur_round_chips > peak_chips:
+            peak_chips = cur_round_chips
+
         if bool(state.get("won", False)) or bool(raw.get("won", False)) or int(state.get("ante_num", 1)) > 8:
             won_episode = True
             if verbose:
@@ -112,7 +117,9 @@ def run_single_episode(
                 raw = client.rpc("select")
 
         elif phase == "SELECTING_HAND":
-            last_round_chips = int(state.get("round", {}).get("chips", 0))
+            last_round_chips = int(state.get("round", {}).get("chips", 0) or 0)
+            if last_round_chips > peak_chips:
+                peak_chips = last_round_chips
             hand_cards = state.get("hand", {}).get("cards", [])
 
             # Verdant Leaf: sell cheapest non-eternal Joker if all cards are debuffed
@@ -249,7 +256,9 @@ def run_single_episode(
 
         elif phase == "ROUND_EVAL":
             blinds_cleared += 1
-            last_round_chips = int(raw.get("round", {}).get("chips", last_round_chips))
+            last_round_chips = int(raw.get("round", {}).get("chips", last_round_chips) or 0)
+            if last_round_chips > peak_chips:
+                peak_chips = last_round_chips
             raw = client.rpc("cash_out")
 
         elif phase == "SHOP":
@@ -288,17 +297,23 @@ def run_single_episode(
             raw = client.rpc("gamestate")
 
         state = client.get_public_state(raw)
+        post_step_chips = int(state.get("round", {}).get("chips", 0) or 0)
+        if post_step_chips > peak_chips:
+            peak_chips = post_step_chips
 
     elapsed_sec = time.perf_counter() - t0
     won = bool(raw.get("won", False)) or bool(state.get("won", False)) or won_episode
     ante_reached = int(state.get("ante_num", raw.get("ante_num", 1)))
-    final_chips = int(state.get("round", {}).get("chips", raw.get("round", {}).get("chips", last_round_chips)))
+    final_chips = int(state.get("round", {}).get("chips", raw.get("round", {}).get("chips", last_round_chips)) or 0)
+    if final_chips > peak_chips:
+        peak_chips = final_chips
 
     return {
         "won": won,
         "ante_num": ante_reached,
         "blinds_cleared": blinds_cleared,
         "final_score": final_chips,
+        "peak_chips": peak_chips,
         "duration_sec": round(elapsed_sec, 2),
         "decision_log": decision_log,
     }
@@ -333,6 +348,7 @@ def evaluate_weights(
     total_ante = 0
     total_blinds = 0
     total_score = 0
+    total_peak_chips = 0
 
     summary = {}
 
@@ -349,12 +365,14 @@ def evaluate_weights(
                 print("  -> Server unresponsive; restart 'balatrobot serve' if subsequent runs fail.")
             continue
 
+        peak_c = int(res.get("peak_chips", res["final_score"]))
         runs.append(res)
         if res["won"]:
             wins += 1
         total_ante += res["ante_num"]
         total_blinds += res["blinds_cleared"]
         total_score += res["final_score"]
+        total_peak_chips += peak_c
 
         completed = len(runs)
         win_rate_so_far = (wins / completed) * 100.0
@@ -363,6 +381,7 @@ def evaluate_weights(
             f"Won (Ante 8): {str(res['won']):<5} | "
             f"Ante Reached: {res['ante_num']} | "
             f"Blinds Cleared: {res['blinds_cleared']:2d}/24 | "
+            f"Peak Chips: {peak_c:,} | "
             f"Final Chips: {res['final_score']:,} | "
             f"Time: {res['duration_sec']}s | "
             f"Win Rate: {win_rate_so_far:.1f}%"
@@ -377,6 +396,7 @@ def evaluate_weights(
             "wins": wins,
             "avg_ante": round(total_ante / completed_count, 2),
             "avg_blinds_cleared": round(total_blinds / completed_count, 2),
+            "avg_peak_chips": round(total_peak_chips / completed_count, 2),
             "avg_final_score": round(total_score / completed_count, 2),
             "weights": weights,
         }
@@ -388,9 +408,9 @@ def evaluate_weights(
         csv_file = runs_dir / f"{label}_runs_{timestamp}.csv"
         with open(csv_file, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
-            writer.writerow(["run", "won", "ante_num", "blinds_cleared", "final_score", "duration_sec"])
+            writer.writerow(["run", "won", "ante_num", "blinds_cleared", "peak_chips", "final_score", "duration_sec"])
             for idx, r in enumerate(runs, start=1):
-                writer.writerow([idx, r["won"], r["ante_num"], r["blinds_cleared"], r["final_score"], r["duration_sec"]])
+                writer.writerow([idx, r["won"], r["ante_num"], r["blinds_cleared"], r.get("peak_chips", r["final_score"]), r["final_score"], r["duration_sec"]])
 
         if log_decisions:
             logs_file = decisions_dir / f"{label}_decisions_{timestamp}.json"
@@ -406,6 +426,7 @@ def evaluate_weights(
         f"Win Rate (Ante 8): {summary.get('win_rate_pct', 0.0)}% ({wins}/{len(runs)})\n"
         f"Avg Ante Reached:  {summary.get('avg_ante', 0.0)}\n"
         f"Avg Blinds Cleared:{summary.get('avg_blinds_cleared', 0.0)} / 24\n"
+        f"Avg Peak Chips:    {summary.get('avg_peak_chips', 0.0):,.0f}\n"
         f"Avg Final Score:   {summary.get('avg_final_score', 0.0):,.0f}\n"
         f"Saved results to:  {out_path.resolve()} ({{summaries, runs, decisions}})\n"
     )
@@ -414,4 +435,4 @@ def evaluate_weights(
 
 if __name__ == "__main__":
     client = BalatroClient()
-    evaluate_weights(client, BASE_WEIGHTS, num_runs=20, label="baseline_pre_ga", verbose=False)
+    evaluate_weights(client, BASE_WEIGHTS, num_runs=20, label="baseline_clean", verbose=False)
