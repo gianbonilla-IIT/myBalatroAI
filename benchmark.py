@@ -9,7 +9,7 @@ import os
 import csv
 import json
 import time
-import requests 
+import requests
 import random
 import string
 
@@ -33,10 +33,12 @@ SUMMARIES_DIR = os.path.join(RESULTS_DIR, "summaries")
 RUNS_DIR = os.path.join(RESULTS_DIR, "runs")
 DECISIONS_DIR = os.path.join(RESULTS_DIR, "decisions")
 
+
 def generate_random_seed() -> str:
     # Balatro seeds use 8 uppercase alphanumeric characters (excluding 0/O or standard A-Z0-9)
     alphabet = "123456789ABCDEFGHIJKLMNPQRSTUVWXYZ"
     return "".join(random.choices(alphabet, k=8))
+
 
 def run_single_episode(
     client: BalatroClient,
@@ -59,8 +61,16 @@ def run_single_episode(
     decision_log = []
     played_hand_types_this_round: list[str] = []
     postponed_consumable_ids: set[str] = set()
+    won_episode = False
 
     while state["state"] != "GAME_OVER":
+        if bool(state.get("won", False)) or bool(raw.get("won", False)) or int(state.get("ante_num", 1)) > 8:
+            won_episode = True
+            if verbose:
+                print("    [WIN] Ante 8 cleared -> waiting 3s before starting next run...")
+            time.sleep(3.0)
+            break
+
         phase = state["state"]
 
         if phase == "BLIND_SELECT":
@@ -280,9 +290,9 @@ def run_single_episode(
         state = client.get_public_state(raw)
 
     elapsed_sec = time.perf_counter() - t0
-    won = bool(raw.get("won", False))
-    ante_reached = int(raw.get("ante_num", 1))
-    final_chips = int(raw.get("round", {}).get("chips", last_round_chips))
+    won = bool(raw.get("won", False)) or bool(state.get("won", False)) or won_episode
+    ante_reached = int(state.get("ante_num", raw.get("ante_num", 1)))
+    final_chips = int(state.get("round", {}).get("chips", raw.get("round", {}).get("chips", last_round_chips)))
 
     return {
         "won": won,
@@ -400,6 +410,7 @@ def evaluate_weights(
         f"Saved results to:  {out_path.resolve()} ({{summaries, runs, decisions}})\n"
     )
     return summary
+
 
 if __name__ == "__main__":
     client = BalatroClient()
