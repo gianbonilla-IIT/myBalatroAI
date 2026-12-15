@@ -400,6 +400,8 @@ def evaluate_weights(
             "avg_final_score": round(total_score / completed_count, 2),
             "weights": weights,
         }
+        from annealing import compute_fitness
+        summary["fitness"] = round(compute_fitness(summary), 4)
 
         summary_file = summaries_dir / f"{label}_summary_{timestamp}.json"
         with open(summary_file, "w", encoding="utf-8") as f:
@@ -423,6 +425,7 @@ def evaluate_weights(
 
     print(
         f"\n--- Summary ({label}) ---\n"
+        f"Fitness Score:     {summary.get('fitness', 0.0):.4f}\n"
         f"Win Rate (Ante 8): {summary.get('win_rate_pct', 0.0)}% ({wins}/{len(runs)})\n"
         f"Avg Ante Reached:  {summary.get('avg_ante', 0.0)}\n"
         f"Avg Blinds Cleared:{summary.get('avg_blinds_cleared', 0.0)} / 24\n"
