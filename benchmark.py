@@ -63,6 +63,7 @@ def run_single_episode(
     played_hand_types_this_round: list[str] = []
     postponed_consumable_ids: set[str] = set()
     won_episode = False
+    win_debug_info = None
 
     while state["state"] != "GAME_OVER":
         cur_round_chips = int(state.get("round", {}).get("chips", 0) or 0)
@@ -71,6 +72,18 @@ def run_single_episode(
 
         if int(state.get("ante_num", 1)) > 8:
             won_episode = True
+            win_debug_info = {
+                "trigger": "loop_ante_gt_8",
+                "seed": run_seed,
+                "phase": state.get("state"),
+                "ante_num": state.get("ante_num"),
+                "raw_ante_num": raw.get("ante_num"),
+                "round_chips": cur_round_chips,
+                "blinds_cleared": blinds_cleared,
+                "blinds": state.get("blinds"),
+                "raw_won": raw.get("won"),
+                "state_won": state.get("won"),
+            }
             if verbose:
                 print("    [WIN] Ante 8 cleared -> waiting 3s before starting next run...")
             time.sleep(3.0)
@@ -270,6 +283,16 @@ def run_single_episode(
                 and (cur_blind.get("status") == "DEFEATED" or last_round_chips >= target_score)
             ):
                 won_episode = True
+                win_debug_info = {
+                    "trigger": "round_eval_boss_defeated",
+                    "seed": run_seed,
+                    "phase": state.get("state"),
+                    "ante_num": state.get("ante_num"),
+                    "last_round_chips": last_round_chips,
+                    "target_score": target_score,
+                    "cur_blind": cur_blind,
+                    "blinds_cleared": blinds_cleared,
+                }
                 if verbose:
                     print("    [WIN] Ante 8 Boss Blind defeated -> waiting 3s before starting next run...")
                 time.sleep(3.0)
@@ -323,7 +346,23 @@ def run_single_episode(
     if final_chips > peak_chips:
         peak_chips = final_chips
 
+    if won:
+        Path(RESULTS_DIR).mkdir(parents=True, exist_ok=True)
+        debug_entry = win_debug_info or {
+            "trigger": "post_loop_ante_gt_8",
+            "seed": run_seed,
+            "final_phase": state.get("state"),
+            "ante_reached": ante_reached,
+            "blinds_cleared": blinds_cleared,
+            "final_chips": final_chips,
+            "peak_chips": peak_chips,
+            "blinds": state.get("blinds"),
+        }
+        with open(os.path.join(RESULTS_DIR, "win_debug.jsonl"), "a", encoding="utf-8") as df:
+            df.write(json.dumps(debug_entry) + "\n")
+
     return {
+        "seed": run_seed,
         "won": won,
         "ante_num": ante_reached,
         "blinds_cleared": blinds_cleared,
@@ -392,7 +431,7 @@ def evaluate_weights(
         completed = len(runs)
         win_rate_so_far = (wins / completed) * 100.0
         print(
-            f"[Run {run_idx:02d}/{num_runs:02d}] "
+            f"[Run {run_idx:02d}/{num_runs:02d}] [{res.get('seed', '????????')}] "
             f"Won (Ante 8): {str(res['won']):<5} | "
             f"Ante Reached: {res['ante_num']} | "
             f"Blinds Cleared: {res['blinds_cleared']:2d}/24 | "

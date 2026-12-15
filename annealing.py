@@ -121,7 +121,7 @@ def evaluate_candidate(
         total_score += res["final_score"]
         total_peak_chips += peak_c
         print(
-            f"    Run {run_idx}/{runs_per_eval}: "
+            f"    Run {run_idx}/{runs_per_eval} [{res.get('seed', '????????')}]: "
             f"Won={str(res['won']):<5} | Ante {res['ante_num']} | "
             f"Blinds {res['blinds_cleared']:2d}/24 | "
             f"Peak {peak_c:,} (Final {res['final_score']:,}) | Time {res['duration_sec']}s"
