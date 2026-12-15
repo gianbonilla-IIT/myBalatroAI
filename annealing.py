@@ -246,7 +246,7 @@ def run_simulated_annealing(
 
 
 if __name__ == "__main__":
-    checkpoint_path = Path("results/annealing/sa_weights_20261215_135000.json")
+    checkpoint_path = Path("results/annealing/sa_weights_20261215_150212.json")
     with open(checkpoint_path, "r", encoding="utf-8") as f:
         prior_data = json.load(f)
 
