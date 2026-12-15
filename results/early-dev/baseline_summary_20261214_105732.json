@@ -1,0 +1,24 @@
+{
+  "label": "baseline",
+  "timestamp": "20261214_105732",
+  "num_runs": 1,
+  "win_rate_pct": 0.0,
+  "wins": 0,
+  "avg_ante": 5.0,
+  "avg_blinds_cleared": 14.0,
+  "avg_final_score": 34651.0,
+  "weights": {
+    "w_chips": 1.1,
+    "w_flat_mult": 4.5,
+    "w_x_mult": 28.0,
+    "w_econ_joker": 11.0,
+    "w_money": 1.3,
+    "w_planet": 8.0,
+    "w_tarot": 5.0,
+    "w_voucher": 16.0,
+    "w_discard_bias": 0.9,
+    "w_skip_threshold": 15.0,
+    "w_reroll_prior": 10.0,
+    "w_synergy": 14.0
+  }
+}
