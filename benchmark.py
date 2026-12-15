@@ -69,7 +69,10 @@ def run_single_episode(
         if cur_round_chips > peak_chips:
             peak_chips = cur_round_chips
 
-        if bool(state.get("won", False)) or bool(raw.get("won", False)) or int(state.get("ante_num", 1)) > 8:
+        if int(state.get("ante_num", 1)) > 8 or (
+            state.get("state") != "GAME_OVER"
+            and (state.get("won") is True or raw.get("won") is True)
+        ):
             won_episode = True
             if verbose:
                 print("    [WIN] Ante 8 cleared -> waiting 3s before starting next run...")
@@ -259,6 +262,9 @@ def run_single_episode(
             last_round_chips = int(raw.get("round", {}).get("chips", last_round_chips) or 0)
             if last_round_chips > peak_chips:
                 peak_chips = last_round_chips
+            cur_blind = next((b for b in state.get("blinds", {}).values() if b.get("status") in ("CURRENT", "DEFEATED")), {})
+            if int(state.get("ante_num", 1)) >= 8 and cur_blind.get("type") == "BOSS":
+                won_episode = True
             raw = client.rpc("cash_out")
 
         elif phase == "SHOP":
@@ -302,8 +308,8 @@ def run_single_episode(
             peak_chips = post_step_chips
 
     elapsed_sec = time.perf_counter() - t0
-    won = bool(raw.get("won", False)) or bool(state.get("won", False)) or won_episode
     ante_reached = int(state.get("ante_num", raw.get("ante_num", 1)))
+    won = won_episode or ante_reached > 8
     final_chips = int(state.get("round", {}).get("chips", raw.get("round", {}).get("chips", last_round_chips)) or 0)
     if final_chips > peak_chips:
         peak_chips = final_chips
