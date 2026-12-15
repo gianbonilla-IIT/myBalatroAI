@@ -1,19 +1,15 @@
 [project]
-name = "mybalatroai"
+name = "myBalatroAI"
 version = "0.1.0"
-description = "Add your description here"
+description = "An AI bot that plays Balatro from Ante 1 to Ante 8 using public game state via the BalatroBot JSON-RPC API, combining search, Hill-Climbing, Simulated Annealing weight optimization, and multi-seed benchmarking."
 readme = "README.md"
 authors = [
-    { name = "Gian", email = "gianchristian.bonilla@g.msuiit.edu.ph" }
+    { name = "Gian Bonilla", email = "gianchristian.bonilla@g.msuiit.edu.ph" }
 ]
 requires-python = ">=3.13"
 dependencies = [
     "requests>=2.34.2",
 ]
 
-[project.scripts]
-mybalatroai = "mybalatroai:main"
-
-[build-system]
-requires = ["uv_build>=0.13.15,<0.14.0"]
-build-backend = "uv_build"
+[tool.uv]
+package = false
