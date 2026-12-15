@@ -69,10 +69,7 @@ def run_single_episode(
         if cur_round_chips > peak_chips:
             peak_chips = cur_round_chips
 
-        if int(state.get("ante_num", 1)) > 8 or (
-            state.get("state") != "GAME_OVER"
-            and (state.get("won") is True or raw.get("won") is True)
-        ):
+        if int(state.get("ante_num", 1)) > 8:
             won_episode = True
             if verbose:
                 print("    [WIN] Ante 8 cleared -> waiting 3s before starting next run...")
@@ -262,9 +259,21 @@ def run_single_episode(
             last_round_chips = int(raw.get("round", {}).get("chips", last_round_chips) or 0)
             if last_round_chips > peak_chips:
                 peak_chips = last_round_chips
-            cur_blind = next((b for b in state.get("blinds", {}).values() if b.get("status") in ("CURRENT", "DEFEATED")), {})
-            if int(state.get("ante_num", 1)) >= 8 and cur_blind.get("type") == "BOSS":
+            cur_blind = next(
+                (b for b in state.get("blinds", {}).values() if b.get("status") in ("CURRENT", "DEFEATED")),
+                {},
+            )
+            target_score = int(cur_blind.get("score", 0) or 0)
+            if (
+                int(state.get("ante_num", 1)) >= 8
+                and cur_blind.get("type") == "BOSS"
+                and (cur_blind.get("status") == "DEFEATED" or last_round_chips >= target_score)
+            ):
                 won_episode = True
+                if verbose:
+                    print("    [WIN] Ante 8 Boss Blind defeated -> waiting 3s before starting next run...")
+                time.sleep(3.0)
+                break
             raw = client.rpc("cash_out")
 
         elif phase == "SHOP":
