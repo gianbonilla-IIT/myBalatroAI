@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import requests 
+import requests
 
 from benchmark import BalatroClient, run_single_episode
 from heuristics import BASE_WEIGHTS
@@ -30,7 +30,7 @@ PERTURB_SCALES = {
     "w_planet": 1.5,
     "w_tarot": 1.5,
     "w_skip_threshold": 2.0,
-    "w_discard_improve": 0.25,
+    "w_discard_bias": 0.25,
 }
 
 # Reasonable lower/upper bounds so weights stay within sensible Balatro heuristics
@@ -48,7 +48,7 @@ WEIGHT_BOUNDS = {
     "w_planet": (1.0, 25.0),
     "w_tarot": (1.0, 25.0),
     "w_skip_threshold": (5.0, 35.0),
-    "w_discard_improve": (0.1, 5.0),
+    "w_discard_bias": (0.1, 5.0),
 }
 
 
@@ -119,7 +119,8 @@ def evaluate_candidate(
         total_score += res["final_score"]
         print(
             f"    Run {run_idx}/{runs_per_eval}: "
-            f"Ante {res['ante_num']} | Blinds {res['blinds_cleared']:2d}/24 | "
+            f"Won={str(res['won']):<5} | Ante {res['ante_num']} | "
+            f"Blinds {res['blinds_cleared']:2d}/24 | "
             f"Score {res['final_score']:,} | Time {res['duration_sec']}s"
         )
 
