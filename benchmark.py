@@ -32,6 +32,7 @@ RESULTS_DIR = "results"
 SUMMARIES_DIR = os.path.join(RESULTS_DIR, "summaries")
 RUNS_DIR = os.path.join(RESULTS_DIR, "runs")
 DECISIONS_DIR = os.path.join(RESULTS_DIR, "decisions")
+ANNEALING_DEBUG_DIR = os.path.join(RESULTS_DIR, "annealing", "debug")
 
 
 def generate_random_seed() -> str:
@@ -347,7 +348,7 @@ def run_single_episode(
         peak_chips = final_chips
 
     if won:
-        Path(RESULTS_DIR).mkdir(parents=True, exist_ok=True)
+        Path(ANNEALING_DEBUG_DIR).mkdir(parents=True, exist_ok=True)
         debug_entry = win_debug_info or {
             "trigger": "post_loop_ante_gt_8",
             "seed": run_seed,
@@ -358,7 +359,7 @@ def run_single_episode(
             "peak_chips": peak_chips,
             "blinds": state.get("blinds"),
         }
-        with open(os.path.join(RESULTS_DIR, "win_debug.jsonl"), "a", encoding="utf-8") as df:
+        with open(os.path.join(ANNEALING_DEBUG_DIR, "win_debug.jsonl"), "a", encoding="utf-8") as df:
             df.write(json.dumps(debug_entry) + "\n")
 
     return {
