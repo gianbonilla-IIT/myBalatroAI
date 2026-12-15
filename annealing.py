@@ -269,7 +269,10 @@ def run_simulated_annealing(
             )
         else:
             status = f"ACCEPTED (p={accept_prob:.2f})" if accepted else f"REJECTED (p={accept_prob:.2f})"
-            print(f"  -> Candidate Fitness={candidate_fitness:.2f} (delta={delta:+.2f}) -> {status}")
+            print(
+                f"  -> Candidate Fitness={candidate_fitness:.2f} (delta={delta:+.2f}) | "
+                f"Avg Ante={candidate_stats['avg_ante']} | Win Rate={candidate_stats['win_rate_pct']}% -> {status}"
+            )
 
         history.append(
             {
@@ -296,30 +299,19 @@ def run_simulated_annealing(
 
 if __name__ == "__main__":
     latest_ckpt, prior_data = load_latest_checkpoint("results/annealing")
-    if latest_ckpt and prior_data:
-        last_iter = int(prior_data["history"][-1].get("iteration", 0))
-        next_temp = float(prior_data.get("current_temperature", 4.0)) * 0.92
-        run_simulated_annealing(
-            iterations=25,
-            runs_per_eval=6,
-            t_initial=4.0,
-            cooling_rate=0.92,
-            start_weights=prior_data.get("best_weights"),
-            start_iteration=last_iter,
-            start_temperature=next_temp,
-            resume_data=prior_data,
-            resume_file=latest_ckpt,
+    seed_weights = None
+    if prior_data and latest_ckpt is not None:
+        seed_weights = prior_data.get("best_weights") or (
+            prior_data["history"][-1].get("weights") if prior_data.get("history") else None
         )
+        print(f"Seeding Iter 00 weights from latest checkpoint: {latest_ckpt.name}")
     else:
-        fallback_path = Path("results/annealing/sa_weights_20261215_150212.json")
-        fallback_data = None
-        if fallback_path.exists():
-            with open(fallback_path, "r", encoding="utf-8") as f:
-                fallback_data = json.load(f)
-        run_simulated_annealing(
-            iterations=25,
-            runs_per_eval=6,
-            t_initial=4.0,
-            cooling_rate=0.92,
-            start_weights=fallback_data.get("best_weights") if fallback_data else None,
-        )
+        print("No prior checkpoint found; seeding Iter 00 from BASE_WEIGHTS.")
+
+    run_simulated_annealing(
+        iterations=25,
+        runs_per_eval=6,
+        t_initial=4.0,
+        cooling_rate=0.92,
+        start_weights=seed_weights,
+    )
