@@ -279,9 +279,10 @@ def run_single_episode(
             )
             target_score = int(cur_blind.get("score", 0) or 0)
             if (
-                int(state.get("ante_num", 1)) >= 8
+                int(state.get("ante_num", 1)) >= 9
                 and cur_blind.get("type") == "BOSS"
-                and (cur_blind.get("status") == "DEFEATED" or last_round_chips >= target_score)
+                and cur_blind.get("status") == "DEFEATED"
+                and last_round_chips >= target_score
             ):
                 won_episode = True
                 win_debug_info = {
