@@ -164,7 +164,7 @@ def run_simulated_annealing(
     t_initial: float = 4.0,
     cooling_rate: float = 0.92,
     seed: int = 42,
-    save_dir: str = "results/annealing_clean",
+    save_dir: str = "results/annealing",
     start_weights: dict | None = None,
     start_iteration: int = 0,
     start_temperature: float | None = None,
