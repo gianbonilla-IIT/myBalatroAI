@@ -438,4 +438,4 @@ def evaluate_weights(
 
 if __name__ == "__main__":
     client = BalatroClient()
-    evaluate_weights(client, BASE_WEIGHTS, num_runs=20, label="baseline_clean", verbose=False)
+    evaluate_weights(client, BASE_WEIGHTS, num_runs=50, label="baseline_clean", verbose=False)
