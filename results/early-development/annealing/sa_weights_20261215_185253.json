@@ -1,0 +1,64 @@
+{
+  "timestamp": "20261215_185253",
+  "current_temperature": 4.0,
+  "best_fitness": 34.9404,
+  "best_stats": {
+    "completed_runs": 6,
+    "wins": 0,
+    "win_rate_pct": 0.0,
+    "avg_ante": 3.5,
+    "avg_blinds_cleared": 8.67,
+    "avg_final_score": 7258.0,
+    "fitness": 34.9404
+  },
+  "best_weights": {
+    "w_chips": 1.1,
+    "w_flat_mult": 3.3226,
+    "w_x_mult": 30.654,
+    "w_x_mult_ante_scale": 0.2075,
+    "w_flat_ante_decay": 0.0636,
+    "w_econ_joker": 11.0,
+    "w_money": 1.8307,
+    "w_planet": 6.9692,
+    "w_tarot": 5.8638,
+    "w_voucher": 16.0,
+    "w_discard_bias": 0.9,
+    "w_skip_threshold": 15.0,
+    "w_reroll_prior": 7.7097,
+    "w_synergy": 15.314
+  },
+  "history": [
+    {
+      "iteration": 0,
+      "temperature": 4.0,
+      "accepted": true,
+      "fitness": 34.9404,
+      "best_fitness": 34.9404,
+      "stats": {
+        "completed_runs": 6,
+        "wins": 0,
+        "win_rate_pct": 0.0,
+        "avg_ante": 3.5,
+        "avg_blinds_cleared": 8.67,
+        "avg_final_score": 7258.0,
+        "fitness": 34.9404
+      },
+      "weights": {
+        "w_chips": 1.1,
+        "w_flat_mult": 3.3226,
+        "w_x_mult": 30.654,
+        "w_x_mult_ante_scale": 0.2075,
+        "w_flat_ante_decay": 0.0636,
+        "w_econ_joker": 11.0,
+        "w_money": 1.8307,
+        "w_planet": 6.9692,
+        "w_tarot": 5.8638,
+        "w_voucher": 16.0,
+        "w_discard_bias": 0.9,
+        "w_skip_threshold": 15.0,
+        "w_reroll_prior": 7.7097,
+        "w_synergy": 15.314
+      }
+    }
+  ]
+}
