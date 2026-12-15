@@ -251,13 +251,25 @@ def run_single_episode(
             state = client.get_public_state(raw)
             raw = handle_booster_pack(client, state, weights, decision_log if log_decisions else None, verbose=verbose)
             post_pack_state = client.get_public_state(raw)
-            jokers_now = post_pack_state.get("jokers", {}).get("cards", [])
-            opt_order = get_optimal_joker_order(jokers_now)
-            if len(jokers_now) > 1 and opt_order != list(range(len(jokers_now))):
-                try:
-                    raw = client.rpc("rearrange", {"jokers": opt_order})
-                except Exception:
-                    pass
+
+            # Wait briefly if still inside a booster/pack transition under --fast
+            for _ in range(6):
+                cur_phase = post_pack_state.get("state", "")
+                if "BOOSTER" not in cur_phase and "PACK" not in cur_phase:
+                    break
+                time.sleep(0.15)
+                raw = client.rpc("gamestate")
+                post_pack_state = client.get_public_state(raw)
+
+            if "BOOSTER" not in post_pack_state.get("state", "") and "PACK" not in post_pack_state.get("state", ""):
+                jokers_now = post_pack_state.get("jokers", {}).get("cards", [])
+                opt_order = get_optimal_joker_order(jokers_now)
+                if len(jokers_now) > 1 and opt_order != list(range(len(jokers_now))):
+                    try:
+                        time.sleep(0.1)
+                        raw = client.rpc("rearrange", {"jokers": opt_order})
+                    except Exception:
+                        pass
 
         else:
             if verbose:

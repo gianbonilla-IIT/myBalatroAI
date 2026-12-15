@@ -805,7 +805,7 @@ def run_shop_hill_climbing(
     Hill-Climbing local search in the SHOP state.
     Recovers cleanly if a shop RPC (e.g., $0 Coupon Tag buy) stalls or fails.
     """
-    raw_state = None
+    raw_state: dict | None = None
     max_steps = 12
     failed_card_indices: set[int] = set()
     failed_voucher_indices: set[int] = set()
@@ -829,7 +829,7 @@ def run_shop_hill_climbing(
 
         current_val = evaluate_build(jokers, money, ante_num, weights, owned_ids=owned_ids)
         best_val = current_val
-        best_action: tuple[str, int | None] = ("leave", None)
+        best_action: tuple[str, int | tuple[int, int] | None] = ("leave", None)
 
         # Neighbor 1: Buy any affordable card in shop
         for i, item in enumerate(shop_cards):
@@ -938,11 +938,11 @@ def run_shop_hill_climbing(
 
         if verbose:
             item_info = ""
-            if act_type == "buy_card" and idx is not None and idx < len(shop_cards):
+            if act_type == "buy_card" and isinstance(idx, int) and idx < len(shop_cards):
                 item_info = f" [{shop_cards[idx].get('set')}: {shop_cards[idx].get('key')}]"
-            elif act_type == "buy_voucher" and idx is not None and idx < len(vouchers):
+            elif act_type == "buy_voucher" and isinstance(idx, int) and idx < len(vouchers):
                 item_info = f" [{vouchers[idx].get('key')}]"
-            elif act_type == "buy_pack" and idx is not None and idx < len(packs):
+            elif act_type == "buy_pack" and isinstance(idx, int) and idx < len(packs):
                 item_info = f" [{packs[idx].get('key')}]"
             elif act_type == "swap_joker" and isinstance(idx, tuple):
                 j_idx, s_idx = idx
@@ -955,18 +955,18 @@ def run_shop_hill_climbing(
             decision_log.append(("SHOP", act_type, idx))
 
         try:
-            if act_type == "buy_card":
+            if act_type == "buy_card" and isinstance(idx, int):
                 raw_state = client.rpc("buy", {"card": idx})
                 failed_card_indices.clear()
-            elif act_type == "buy_voucher":
+            elif act_type == "buy_voucher" and isinstance(idx, int):
                 raw_state = client.rpc("buy", {"voucher": idx})
                 failed_voucher_indices.clear()
-            elif act_type == "buy_pack":
+            elif act_type == "buy_pack" and isinstance(idx, int):
                 raw_state = client.rpc("buy", {"pack": idx})
                 return raw_state
-            elif act_type == "sell_joker":
+            elif act_type == "sell_joker" and isinstance(idx, int):
                 raw_state = client.rpc("sell", {"joker": idx})
-            elif act_type == "swap_joker":
+            elif act_type == "swap_joker" and isinstance(idx, tuple):
                 j_idx, s_idx = idx
                 raw_state = client.rpc("sell", {"joker": j_idx})
                 state = client.get_public_state(raw_state)
@@ -982,19 +982,21 @@ def run_shop_hill_climbing(
             raw_state = client.rpc("gamestate")
             if "BOOSTER" in raw_state.get("state", "") or "PACK" in raw_state.get("state", ""):
                 return raw_state
-            if act_type == "buy_card" and idx is not None:
+            if act_type == "buy_card" and isinstance(idx, int):
                 failed_card_indices.add(idx)
             elif act_type == "swap_joker" and isinstance(idx, tuple):
                 failed_card_indices.add(idx[1])
-            elif act_type == "buy_voucher" and idx is not None:
+            elif act_type == "buy_voucher" and isinstance(idx, int):
                 failed_voucher_indices.add(idx)
-            elif act_type == "buy_pack" and idx is not None:
+            elif act_type == "buy_pack" and isinstance(idx, int):
                 failed_pack_indices.add(idx)
             elif act_type == "reroll":
                 reroll_failed = True
             state = client.get_public_state(raw_state)
             continue
 
+        if raw_state is None:
+            raw_state = client.rpc("gamestate")
         state = client.get_public_state(raw_state)
 
         # Immediately use non-targeted consumables unless holding a Planet for Observatory / Perkeo
@@ -1132,6 +1134,11 @@ def handle_booster_pack(
                     if verbose:
                         print(f"    [PACK] Could not sell Joker for The Soul ({exc})")
 
+    if not pack_cards:
+        if verbose:
+            print("    [PACK] Pack already closed or empty after sell -> refreshing state")
+        return client.rpc("gamestate")
+
     best_idx = 0
     best_score = -1.0
 
@@ -1152,6 +1159,11 @@ def handle_booster_pack(
         if sc > best_score:
             best_score = sc
             best_idx = i
+
+    if best_idx < 0 or best_idx >= len(pack_cards):
+        if verbose:
+            print("    [PACK] Pack index out of range -> refreshing state")
+        return client.rpc("gamestate")
 
     has_hologram = any(j.get("key") == "j_hologram" for j in jokers)
     if best_score < 0 or (
@@ -1185,7 +1197,9 @@ def handle_booster_pack(
         decision_log.append(("PACK_PICK", chosen_key, params))
 
     try:
-        return client.rpc("pack", params)
+        raw_pack = client.rpc("pack", params)
+        time.sleep(0.15)
+        return raw_pack
     except Exception as exc:
         if verbose:
             print(f"    [PACK] Pack pick RPC stalled ({exc}); checking if pick already resolved...")
