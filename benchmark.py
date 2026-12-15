@@ -350,6 +350,7 @@ def run_single_episode(
 
     if won:
         Path(ANNEALING_DEBUG_DIR).mkdir(parents=True, exist_ok=True)
+        debug_path = os.path.join(ANNEALING_DEBUG_DIR, "win_debug.jsonl")
         debug_entry = win_debug_info or {
             "trigger": "post_loop_ante_gt_8",
             "seed": run_seed,
@@ -360,8 +361,16 @@ def run_single_episode(
             "peak_chips": peak_chips,
             "blinds": state.get("blinds"),
         }
-        with open(os.path.join(ANNEALING_DEBUG_DIR, "win_debug.jsonl"), "a", encoding="utf-8") as df:
+        needs_leading_newline = False
+        if os.path.exists(debug_path) and os.path.getsize(debug_path) > 0:
+            with open(debug_path, "rb") as rf:
+                rf.seek(-1, os.SEEK_END)
+                needs_leading_newline = rf.read(1) != b"\n"
+        with open(debug_path, "a", encoding="utf-8") as df:
+            if needs_leading_newline:
+                df.write("\n")
             df.write(json.dumps(debug_entry) + "\n")
+
 
     return {
         "seed": run_seed,
