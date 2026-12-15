@@ -105,7 +105,7 @@ def evaluate_candidate(
         except (requests.exceptions.RequestException, RuntimeError) as exc:
             print(f"    [Eval Run {run_idx}/{runs_per_eval}] RPC error/timeout: {exc}")
             try:
-                time.sleep(1.0)
+                time.sleep(1.5)
                 client.rpc("menu")
             except Exception:
                 print("    -> Server unresponsive; check 'balatrobot serve'.")
@@ -137,6 +137,23 @@ def evaluate_candidate(
     return stats
 
 
+def load_latest_checkpoint(save_dir: str = "results/annealing") -> tuple[Path | None, dict | None]:
+    """Return the most recently modified valid sa_weights_*.json checkpoint and its data."""
+    ckpt_dir = Path(save_dir)
+    if not ckpt_dir.exists():
+        return None, None
+    candidates = sorted(ckpt_dir.glob("sa_weights_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for path in candidates:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("history"):
+                return path, data
+        except (OSError, json.JSONDecodeError):
+            continue
+    return None, None
+
+
 def run_simulated_annealing(
     iterations: int = 25,
     runs_per_eval: int = 3,
@@ -145,13 +162,17 @@ def run_simulated_annealing(
     seed: int = 42,
     save_dir: str = "results/annealing",
     start_weights: dict | None = None,
+    start_iteration: int = 0,
+    start_temperature: float | None = None,
+    resume_data: dict | None = None,
+    resume_file: Path | str | None = None,
 ) -> dict:
     """Optimize BASE_WEIGHTS using Simulated Annealing and checkpoint every step."""
     rng = random.Random(seed)
     out_dir = Path(save_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    checkpoint_file = out_dir / f"sa_weights_{timestamp}.json"
+    checkpoint_file = Path(resume_file) if resume_file is not None else (out_dir / f"sa_weights_{timestamp}.json")
 
     client = BalatroClient()
 
@@ -159,44 +180,68 @@ def run_simulated_annealing(
     print(f"Iterations: {iterations} | Runs/Eval: {runs_per_eval} | T0: {t_initial} | Cooling: {cooling_rate}")
     print(f"Checkpoints will be saved to: {checkpoint_file.resolve()}\n")
 
-    current_weights = copy.deepcopy(start_weights) if start_weights is not None else copy.deepcopy(BASE_WEIGHTS)
-    print("[Iter 00] Evaluating initial BASE_WEIGHTS...")
-    current_stats = evaluate_candidate(client, current_weights, runs_per_eval=runs_per_eval)
-    current_fitness = current_stats["fitness"]
-
-    best_weights = copy.deepcopy(current_weights)
-    best_stats = copy.deepcopy(current_stats)
-    best_fitness = current_fitness
-
-    history = [
-        {
-            "iteration": 0,
-            "temperature": round(t_initial, 4),
-            "accepted": True,
-            "fitness": current_fitness,
-            "best_fitness": best_fitness,
-            "stats": current_stats,
-            "weights": current_weights,
-        }
-    ]
-
     def save_checkpoint(temp: float) -> None:
         payload = {
-            "timestamp": timestamp,
+            "timestamp": resume_data.get("timestamp", timestamp) if resume_data else timestamp,
             "current_temperature": round(temp, 4),
             "best_fitness": best_fitness,
             "best_stats": best_stats,
             "best_weights": best_weights,
             "history": history,
         }
-        with open(checkpoint_file, "w", encoding="utf-8") as f:
+        tmp_file = checkpoint_file.with_suffix(".json.tmp")
+        with open(tmp_file, "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2)
+        tmp_file.replace(checkpoint_file)
 
-    save_checkpoint(t_initial)
+    if resume_data and resume_data.get("history"):
+        history = list(resume_data["history"])
+        last_entry = history[-1]
+        completed_iter = max(start_iteration, int(last_entry.get("iteration", len(history) - 1)))
+        current_weights = copy.deepcopy(last_entry.get("weights", start_weights or BASE_WEIGHTS))
+        current_stats = copy.deepcopy(last_entry.get("stats", {}))
+        current_fitness = float(last_entry.get("fitness", compute_fitness(current_stats)))
+        best_weights = copy.deepcopy(resume_data.get("best_weights", current_weights))
+        best_stats = copy.deepcopy(resume_data.get("best_stats", current_stats))
+        best_fitness = float(resume_data.get("best_fitness", compute_fitness(best_stats)))
+        if start_temperature is not None:
+            temperature = float(start_temperature)
+        else:
+            temperature = float(resume_data.get("current_temperature", t_initial)) * cooling_rate
+        print(
+            f"Resuming from {checkpoint_file.name} after Iter {completed_iter:02d} "
+            f"(Best Fitness={best_fitness:.2f}, next T={temperature:.3f})..."
+        )
+    else:
+        completed_iter = 0
+        current_weights = copy.deepcopy(start_weights) if start_weights is not None else copy.deepcopy(BASE_WEIGHTS)
+        print("[Iter 00] Evaluating initial BASE_WEIGHTS...")
+        current_stats = evaluate_candidate(client, current_weights, runs_per_eval=runs_per_eval)
+        current_fitness = current_stats["fitness"]
 
-    temperature = t_initial
-    for step in range(1, iterations + 1):
-        print(f"\n[Iter {step:02d}/{iterations:02d}] T={temperature:.3f} | Current Best Fitness={best_fitness:.2f} (Avg Ante {best_stats['avg_ante']})")
+        best_weights = copy.deepcopy(current_weights)
+        best_stats = copy.deepcopy(current_stats)
+        best_fitness = current_fitness
+
+        history = [
+            {
+                "iteration": 0,
+                "temperature": round(t_initial, 4),
+                "accepted": True,
+                "fitness": current_fitness,
+                "best_fitness": best_fitness,
+                "stats": current_stats,
+                "weights": current_weights,
+            }
+        ]
+        temperature = t_initial
+        save_checkpoint(temperature)
+
+    for step in range(completed_iter + 1, iterations + 1):
+        print(
+            f"\n[Iter {step:02d}/{iterations:02d}] T={temperature:.3f} | "
+            f"Current Best Fitness={best_fitness:.2f} (Avg Ante {best_stats.get('avg_ante', 0.0)})"
+        )
         candidate_weights = perturb_weights(current_weights, rng, num_keys_to_tweak=3)
         candidate_stats = evaluate_candidate(client, candidate_weights, runs_per_eval=runs_per_eval)
         candidate_fitness = candidate_stats["fitness"]
@@ -218,7 +263,10 @@ def run_simulated_annealing(
             best_weights = copy.deepcopy(candidate_weights)
             best_stats = copy.deepcopy(candidate_stats)
             best_fitness = candidate_fitness
-            print(f"  -> NEW BEST! Fitness={best_fitness:.2f} | Avg Ante={best_stats['avg_ante']} | Win Rate={best_stats['win_rate_pct']}%")
+            print(
+                f"  -> NEW BEST! Fitness={best_fitness:.2f} | "
+                f"Avg Ante={best_stats['avg_ante']} | Win Rate={best_stats['win_rate_pct']}%"
+            )
         else:
             status = f"ACCEPTED (p={accept_prob:.2f})" if accepted else f"REJECTED (p={accept_prob:.2f})"
             print(f"  -> Candidate Fitness={candidate_fitness:.2f} (delta={delta:+.2f}) -> {status}")
@@ -239,22 +287,39 @@ def run_simulated_annealing(
 
     print("\n=== Simulated Annealing Complete ===")
     print(f"Best Fitness:     {best_fitness:.2f}")
-    print(f"Best Win Rate:    {best_stats['win_rate_pct']}%")
-    print(f"Best Avg Ante:    {best_stats['avg_ante']}")
-    print(f"Best Avg Blinds:  {best_stats['avg_blinds_cleared']}/24")
+    print(f"Best Win Rate:    {best_stats.get('win_rate_pct', 0.0)}%")
+    print(f"Best Avg Ante:    {best_stats.get('avg_ante', 0.0)}")
+    print(f"Best Avg Blinds:  {best_stats.get('avg_blinds_cleared', 0.0)}/24")
     print(f"Saved best weights to: {checkpoint_file.resolve()}")
     return best_weights
 
 
 if __name__ == "__main__":
-    checkpoint_path = Path("results/annealing/sa_weights_20261215_150212.json")
-    with open(checkpoint_path, "r", encoding="utf-8") as f:
-        prior_data = json.load(f)
-
-    run_simulated_annealing(
-        iterations=25,
-        runs_per_eval=6,
-        t_initial=4.0,
-        cooling_rate=0.92,
-        start_weights=prior_data["best_weights"],
-    )
+    latest_ckpt, prior_data = load_latest_checkpoint("results/annealing")
+    if latest_ckpt and prior_data:
+        last_iter = int(prior_data["history"][-1].get("iteration", 0))
+        next_temp = float(prior_data.get("current_temperature", 4.0)) * 0.92
+        run_simulated_annealing(
+            iterations=25,
+            runs_per_eval=6,
+            t_initial=4.0,
+            cooling_rate=0.92,
+            start_weights=prior_data.get("best_weights"),
+            start_iteration=last_iter,
+            start_temperature=next_temp,
+            resume_data=prior_data,
+            resume_file=latest_ckpt,
+        )
+    else:
+        fallback_path = Path("results/annealing/sa_weights_20261215_150212.json")
+        fallback_data = None
+        if fallback_path.exists():
+            with open(fallback_path, "r", encoding="utf-8") as f:
+                fallback_data = json.load(f)
+        run_simulated_annealing(
+            iterations=25,
+            runs_per_eval=6,
+            t_initial=4.0,
+            cooling_rate=0.92,
+            start_weights=fallback_data.get("best_weights") if fallback_data else None,
+        )
