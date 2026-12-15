@@ -71,25 +71,25 @@ def perturb_weights(weights: dict, rng: random.Random, num_keys_to_tweak: int = 
 def compute_fitness(stats: dict) -> float:
     """
     Composite fitness score balancing Ante 8 wins, blinds cleared, ante reached,
-    and log-scaled chip score to break ties smoothly on early-game losses.
+    and log-scaled highest single-hand/round chip score (`avg_peak_chips`).
     """
     win_rate = stats["win_rate_pct"] / 100.0
     avg_blinds = stats["avg_blinds_cleared"]
     avg_ante = stats["avg_ante"]
-    avg_score = max(1.0, stats["avg_final_score"])
+    avg_peak_chips = max(1.0, stats.get("avg_peak_chips", stats.get("avg_final_score", 1.0)))
 
     return (
         (win_rate * 100.0)
         + (avg_blinds * 3.0)
         + (avg_ante * 2.0)
-        + (math.log10(avg_score) * 0.5)
+        + (math.log10(avg_peak_chips) * 0.5)
     )
 
 
 def evaluate_candidate(
     client: BalatroClient,
     weights: dict,
-    runs_per_eval: int = 3,
+    runs_per_eval: int = 6,
     verbose: bool = False,
 ) -> dict:
     """Run `runs_per_eval` unseeded games and return summary statistics + fitness."""
@@ -97,6 +97,7 @@ def evaluate_candidate(
     total_ante = 0
     total_blinds = 0
     total_score = 0
+    total_peak_chips = 0
     completed = 0
 
     for run_idx in range(1, runs_per_eval + 1):
@@ -111,17 +112,19 @@ def evaluate_candidate(
                 print("    -> Server unresponsive; check 'balatrobot serve'.")
             continue
 
+        peak_c = int(res.get("peak_chips", res["final_score"]))
         completed += 1
         if res["won"]:
             wins += 1
         total_ante += res["ante_num"]
         total_blinds += res["blinds_cleared"]
         total_score += res["final_score"]
+        total_peak_chips += peak_c
         print(
             f"    Run {run_idx}/{runs_per_eval}: "
             f"Won={str(res['won']):<5} | Ante {res['ante_num']} | "
             f"Blinds {res['blinds_cleared']:2d}/24 | "
-            f"Score {res['final_score']:,} | Time {res['duration_sec']}s"
+            f"Peak {peak_c:,} (Final {res['final_score']:,}) | Time {res['duration_sec']}s"
         )
 
     denom = max(1, completed)
@@ -131,6 +134,7 @@ def evaluate_candidate(
         "win_rate_pct": round((wins / denom) * 100.0, 2),
         "avg_ante": round(total_ante / denom, 2),
         "avg_blinds_cleared": round(total_blinds / denom, 2),
+        "avg_peak_chips": round(total_peak_chips / denom, 2),
         "avg_final_score": round(total_score / denom, 2),
     }
     stats["fitness"] = round(compute_fitness(stats), 4)
@@ -156,11 +160,11 @@ def load_latest_checkpoint(save_dir: str = "results/annealing") -> tuple[Path | 
 
 def run_simulated_annealing(
     iterations: int = 25,
-    runs_per_eval: int = 3,
+    runs_per_eval: int = 6,
     t_initial: float = 4.0,
     cooling_rate: float = 0.92,
     seed: int = 42,
-    save_dir: str = "results/annealing",
+    save_dir: str = "results/annealing_clean",
     start_weights: dict | None = None,
     start_iteration: int = 0,
     start_temperature: float | None = None,
@@ -183,6 +187,7 @@ def run_simulated_annealing(
     def save_checkpoint(temp: float) -> None:
         payload = {
             "timestamp": resume_data.get("timestamp", timestamp) if resume_data else timestamp,
+            "fitness_metric": "avg_peak_chips",
             "current_temperature": round(temp, 4),
             "best_fitness": best_fitness,
             "best_stats": best_stats,
@@ -298,20 +303,12 @@ def run_simulated_annealing(
 
 
 if __name__ == "__main__":
-    latest_ckpt, prior_data = load_latest_checkpoint("results/annealing")
-    seed_weights = None
-    if prior_data and latest_ckpt is not None:
-        seed_weights = prior_data.get("best_weights") or (
-            prior_data["history"][-1].get("weights") if prior_data.get("history") else None
-        )
-        print(f"Seeding Iter 00 weights from latest checkpoint: {latest_ckpt.name}")
-    else:
-        print("No prior checkpoint found; seeding Iter 00 from BASE_WEIGHTS.")
-
+    # Fresh pass starting at Iter 00 with BASE_WEIGHTS in a dedicated folder
     run_simulated_annealing(
         iterations=25,
         runs_per_eval=6,
         t_initial=4.0,
         cooling_rate=0.92,
-        start_weights=seed_weights,
+        save_dir="results/annealing",
+        start_weights=BASE_WEIGHTS,
     )
