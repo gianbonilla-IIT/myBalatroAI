@@ -9,7 +9,7 @@ import os
 import csv
 import json
 import time
-import requests  # type: ignore[import-untyped]
+import requests 
 import random
 import string
 
