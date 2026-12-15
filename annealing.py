@@ -143,6 +143,7 @@ def run_simulated_annealing(
     cooling_rate: float = 0.92,
     seed: int = 42,
     save_dir: str = "results/annealing",
+    start_weights: dict | None = None,
 ) -> dict:
     """Optimize BASE_WEIGHTS using Simulated Annealing and checkpoint every step."""
     rng = random.Random(seed)
@@ -157,7 +158,7 @@ def run_simulated_annealing(
     print(f"Iterations: {iterations} | Runs/Eval: {runs_per_eval} | T0: {t_initial} | Cooling: {cooling_rate}")
     print(f"Checkpoints will be saved to: {checkpoint_file.resolve()}\n")
 
-    current_weights = copy.deepcopy(BASE_WEIGHTS)
+    current_weights = copy.deepcopy(start_weights) if start_weights is not None else copy.deepcopy(BASE_WEIGHTS)
     print("[Iter 00] Evaluating initial BASE_WEIGHTS...")
     current_stats = evaluate_candidate(client, current_weights, runs_per_eval=runs_per_eval)
     current_fitness = current_stats["fitness"]
@@ -245,9 +246,14 @@ def run_simulated_annealing(
 
 
 if __name__ == "__main__":
+    checkpoint_path = Path("results/annealing/sa_weights_20261215_083701.json")
+    with open(checkpoint_path, "r", encoding="utf-8") as f:
+        prior_data = json.load(f)
+
     run_simulated_annealing(
         iterations=25,
-        runs_per_eval=3,
+        runs_per_eval=6,
         t_initial=4.0,
         cooling_rate=0.92,
+        start_weights=prior_data["best_weights"],
     )
