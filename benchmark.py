@@ -493,5 +493,17 @@ def evaluate_weights(
 
 
 if __name__ == "__main__":
+    from annealing import load_latest_checkpoint
+
+    ckpt_path, ckpt_data = load_latest_checkpoint("results/annealing")
+    if ckpt_data and "best_weights" in ckpt_data:
+        print(f"Loaded best_weights from {ckpt_path} (best_fitness={ckpt_data.get('best_fitness')})")
+        target_weights = ckpt_data["best_weights"]
+        run_label = "sa_best"
+    else:
+        print("No checkpoint found; falling back to BASE_WEIGHTS.")
+        target_weights = BASE_WEIGHTS
+        run_label = "baseline"
+
     client = BalatroClient()
-    evaluate_weights(client, BASE_WEIGHTS, num_runs=50, label="baseline_clean", verbose=False)
+    evaluate_weights(client, target_weights, num_runs=50, label=run_label, verbose=False)
