@@ -3,5 +3,3 @@ __pycache__/
 .venv/
 logs/
 *.jkr
-*.png
-!results/*.png
