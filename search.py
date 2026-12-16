@@ -500,9 +500,9 @@ def choose_hand_or_discard(
     most_played_hand: str | None = None,
 ) -> tuple[str, list[int]]:
     """
-    Combine Greedy Best-First Search (for playing hands) with draw-aware 1-ply
-    Monte Carlo Search (for discarding) while enforcing active Boss Blind rules
-    and Joker behavioral hooks.
+    Combine Greedy Best-First Search (for playing hands) with one-ply
+    Depth-Limited Search (DLS) using sampled chance outcomes (for discarding)
+    while enforcing active Boss Blind rules and Joker behavioral hooks.
     """
     hand_cards = state.get("hand", {}).get("cards", [])
     n_hand = len(hand_cards)
@@ -625,7 +625,7 @@ def choose_hand_or_discard(
     if (best_play_score >= chips_needed and not urgent_first_discard) or discards_left <= 0 or len(remaining_deck) == 0:
         return "play", sorted(best_play_indices)
 
-    # 2. Draw-Aware 1-Ply Search over candidate discards
+    # 2. One-Ply Depth-Limited Search (DLS) over candidate discards
     best_play_set = set(best_play_indices)
     strong_made_hands = {
         "Straight", "Flush", "Full House", "Four of a Kind",

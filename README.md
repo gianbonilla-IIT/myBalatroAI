@@ -5,7 +5,7 @@ An Intro to AI (CSC 171) project that plays real runs of **Balatro** (Ante 1 thr
 ## Architecture & Algorithms
 
 * **Greedy Best-First Search (`search.py`):** Evaluates all legal 1–5 card combinations in hand using a Joker- and modifier-aware scoring simulator (`scoring.py`), Boss Blind rule filters, and behavioral utility adjustments to pick the highest-value play.
-* **Draw-Aware 1-Ply Monte Carlo Search (`search.py`):** Estimates expected post-discard hand improvements across random draws from the unseen remaining deck while protecting flush, straight, pair, and Joker-specific discard targets.
+* **One-Ply Depth-Limited Search (`search.py`):** Evaluates candidate discards at a strict depth-1 lookahead horizon using sampled draws from the unseen remaining deck while protecting flush, straight, pair, and Joker-specific discard targets.
 * **Steepest-Ascent Hill-Climbing (`search.py` & `heuristics.py`):** Iteratively selects single-step shop actions (buy, sell, swap, reroll, rearrange, or leave) that maximize build evaluation while preserving interest-capped economy reserves.
 * **Simulated Annealing (`annealing.py`):** Optimizes the 14 scalar heuristic weights across real runs using a composite fitness function combining Ante 8 wins, blinds cleared, Ante reached, and log-scaled peak chips.
 
@@ -45,6 +45,7 @@ Start the local BalatroBot JSON-RPC server in a dedicated terminal window before
   ```powershell
   uvx balatrobot serve --fast
   ```
+
 * **Custom installation path (e.g., `D:` drive with `winmm.dll`):**
 
   ```powershell
