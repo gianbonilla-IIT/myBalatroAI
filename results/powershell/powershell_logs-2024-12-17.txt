@@ -1,0 +1,327 @@
+Windows PowerShell 5.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+PS C:\Users\Minerva> C:\Users\Minerva\Desktop\myBalatroAI
+C:\Users\Minerva\Desktop\myBalatroAI : The term 'C:\Users\Minerva\Desktop\myBalatroAI' is not recognized as the name
+of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included,
+verify that the path is correct and try again.
+At line:1 char:1
++ C:\Users\Minerva\Desktop\myBalatroAI
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (C:\Users\Minerva\Desktop\myBalatroAI:String) [], CommandNotFoundExcepti
+   on
+    + FullyQualifiedErrorId : CommandNotFoundException
+
+PS C:\Users\Minerva> cd C:\Users\Minerva\Desktop\myBalatroAI
+PS C:\Users\Minerva\Desktop\myBalatroAI> uv run annealing.py
+=== Simulated Annealing Optimization ===
+Iterations: 25 | Runs/Eval: 6 | T0: 4.0 | Cooling: 0.92
+Checkpoints will be saved to: C:\Users\Minerva\Desktop\myBalatroAI\results\annealing\sa_weights_20261216_141202.json
+
+[Iter 00] Evaluating initial BASE_WEIGHTS...
+    Run 1/6 [9Q6JQ4NE]: Won=False | Ante 4 | Blinds 11/24 | Peak 21,576 (Final 6,121) | Time 70.75s
+    Run 2/6 [HIKU9E5T]: Won=False | Ante 4 | Blinds 11/24 | Peak 10,401 (Final 6,949) | Time 79.6s
+    Run 3/6 [67QM9UYK]: Won=False | Ante 6 | Blinds 15/24 | Peak 27,759 (Final 14,625) | Time 135.62s
+    Run 4/6 [DV8MJ4WP]: Won=False | Ante 2 | Blinds  3/24 | Peak 748 (Final 615) | Time 25.34s
+    Run 5/6 [24NR1MIC]: Won=False | Ante 8 | Blinds 21/24 | Peak 292,304 (Final 292,304) | Time 280.25s
+    Run 6/6 [J1NLE9MY]: Won=False | Ante 8 | Blinds 20/24 | Peak 262,387 (Final 97,650) | Time 168.69s
+
+[Iter 01/25] T=4.000 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [XFP5DY9Z]: Won=False | Ante 5 | Blinds 14/24 | Peak 17,637 (Final 17,637) | Time 102.11s
+    Run 2/6 [5J8C2LUM]: Won=False | Ante 5 | Blinds 13/24 | Peak 14,867 (Final 14,867) | Time 85.02s
+    Run 3/6 [ITU54FBP]: Won=False | Ante 5 | Blinds 12/24 | Peak 16,402 (Final 5,857) | Time 80.96s
+    Run 4/6 [JRZFYKET]: Won=False | Ante 4 | Blinds 10/24 | Peak 10,819 (Final 9,019) | Time 77.15s
+    Run 5/6 [T61FHK9G]: Won=False | Ante 4 | Blinds 11/24 | Peak 16,100 (Final 8,754) | Time 73.1s
+    Run 6/6 [VIQKZZZ4]: Won=False | Ante 6 | Blinds 12/24 | Peak 29,276 (Final 26,626) | Time 102.67s
+  -> Candidate Fitness=47.78 (delta=-5.88) | Avg Ante=4.83 | Win Rate=0.0% -> REJECTED (p=0.23)
+
+[Iter 02/25] T=3.680 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [SIMW8NF8]: Won=False | Ante 1 | Blinds  1/24 | Peak 476 (Final 292) | Time 9.61s
+    Run 2/6 [MW1UVFHG]: Won=False | Ante 1 | Blinds  1/24 | Peak 442 (Final 442) | Time 12.86s
+    Run 3/6 [BHM92VH6]: Won=False | Ante 5 | Blinds 13/24 | Peak 20,460 (Final 20,460) | Time 88.2s
+    Run 4/6 [UYYTN7ZC]: Won=False | Ante 7 | Blinds 19/24 | Peak 41,129 (Final 31,104) | Time 136.83s
+    Run 5/6 [NXUZ4GXB]: Won=False | Ante 6 | Blinds 16/24 | Peak 28,360 (Final 13,319) | Time 148.44s
+    Run 6/6 [ZC51IEIB]: Won=False | Ante 5 | Blinds 13/24 | Peak 29,234 (Final 14,076) | Time 96.16s
+  -> Candidate Fitness=41.99 (delta=-11.67) | Avg Ante=4.17 | Win Rate=0.0% -> REJECTED (p=0.04)
+
+[Iter 03/25] T=3.386 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [IWV6IQLS]: Won=False | Ante 5 | Blinds 13/24 | Peak 13,899 (Final 8,476) | Time 124.35s
+    Run 2/6 [ZV32K59N]: Won=False | Ante 5 | Blinds 12/24 | Peak 10,307 (Final 6,518) | Time 78.46s
+    Run 3/6 [93ANE96I]: Won=False | Ante 7 | Blinds 17/24 | Peak 57,138 (Final 53,545) | Time 108.7s
+    Run 4/6 [43SRFYMX]: Won=False | Ante 1 | Blinds  2/24 | Peak 725 (Final 271) | Time 22.09s
+    Run 5/6 [KPAEBZCR]: Won=False | Ante 5 | Blinds 14/24 | Peak 20,429 (Final 20,429) | Time 108.14s
+    Run 6/6 [L6SLZ6NC]: Won=False | Ante 5 | Blinds 13/24 | Peak 17,473 (Final 12,345) | Time 108.68s
+  -> Candidate Fitness=46.98 (delta=-6.68) | Avg Ante=4.67 | Win Rate=0.0% -> REJECTED (p=0.14)
+
+[Iter 04/25] T=3.115 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [LPC1WTUE]: Won=False | Ante 4 | Blinds 10/24 | Peak 8,078 (Final 3,894) | Time 58.94s
+    Run 2/6 [VKSZ3NCT]: Won=False | Ante 3 | Blinds  6/24 | Peak 2,100 (Final 1,930) | Time 39.38s
+    Run 3/6 [HZTIB41A]: Won=False | Ante 3 | Blinds  7/24 | Peak 2,976 (Final 2,976) | Time 43.82s
+    Run 4/6 [E5B9DTEN]: Won=False | Ante 1 | Blinds  1/24 | Peak 316 (Final 191) | Time 14.03s
+    Run 5/6 [C9WQ8YNH]: Won=False | Ante 5 | Blinds 14/24 | Peak 15,162 (Final 15,162) | Time 97.29s
+    Run 6/6 [TUL8I4D9]: Won=False | Ante 5 | Blinds 12/24 | Peak 11,235 (Final 10,644) | Time 76.19s
+  -> Candidate Fitness=33.90 (delta=-19.76) | Avg Ante=3.5 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 05/25] T=2.866 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [LAN5HAL8]: Won=False | Ante 5 | Blinds 12/24 | Peak 22,021 (Final 21,318) | Time 110.38s
+    Run 2/6 [JIJ2CSRJ]: Won=False | Ante 5 | Blinds 13/24 | Peak 15,390 (Final 9,344) | Time 104.9s
+    Run 3/6 [Q4FX61YR]: Won=False | Ante 5 | Blinds 11/24 | Peak 12,700 (Final 8,340) | Time 86.42s
+    Run 4/6 [AURE8WED]: Won=False | Ante 5 | Blinds 12/24 | Peak 16,874 (Final 9,505) | Time 107.41s
+    Run 5/6 [TWIBQRN6]: Won=False | Ante 2 | Blinds  5/24 | Peak 2,478 (Final 2,478) | Time 46.84s
+    Run 6/6 [7P6NWPKC]: Won=False | Ante 4 | Blinds 10/24 | Peak 23,100 (Final 12,634) | Time 60.05s
+  -> Candidate Fitness=42.25 (delta=-11.41) | Avg Ante=4.33 | Win Rate=0.0% -> REJECTED (p=0.02)
+
+[Iter 06/25] T=2.636 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [81KUN5AU]: Won=False | Ante 4 | Blinds 11/24 | Peak 8,866 (Final 3,623) | Time 64.41s
+    Run 2/6 [V33RRDED]: Won=False | Ante 2 | Blinds  4/24 | Peak 2,805 (Final 994) | Time 27.49s
+    Run 3/6 [X5CYF6FS]: Won=False | Ante 4 | Blinds  9/24 | Peak 9,390 (Final 9,390) | Time 65.34s
+    Run 4/6 [MSVJKWRB]: Won=False | Ante 6 | Blinds 16/24 | Peak 28,844 (Final 28,844) | Time 140.11s
+    Run 5/6 [5DBIJD7L]: Won=False | Ante 5 | Blinds 12/24 | Peak 16,017 (Final 14,386) | Time 85.78s
+    Run 6/6 [9BPKBW83]: Won=False | Ante 4 | Blinds 10/24 | Peak 17,146 (Final 5,210) | Time 65.5s
+  -> Candidate Fitness=41.40 (delta=-12.26) | Avg Ante=4.17 | Win Rate=0.0% -> REJECTED (p=0.01)
+
+[Iter 07/25] T=2.425 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [AYPC2WEK]: Won=False | Ante 5 | Blinds 12/24 | Peak 17,684 (Final 7,888) | Time 92.96s
+    Run 2/6 [NVYXEUNU]: Won=False | Ante 5 | Blinds 10/24 | Peak 12,240 (Final 7,385) | Time 83.99s
+    Run 3/6 [DQNUKW98]: Won=False | Ante 4 | Blinds 10/24 | Peak 9,216 (Final 4,366) | Time 59.58s
+    Run 4/6 [38HXQ9EM]: Won=False | Ante 7 | Blinds 16/24 | Peak 49,296 (Final 20,129) | Time 137.21s
+    Run 5/6 [LNRQ8V3M]: Won=False | Ante 5 | Blinds 13/24 | Peak 19,692 (Final 15,033) | Time 124.97s
+    Run 6/6 [6LM23FQ1]: Won=False | Ante 5 | Blinds 16/24 | Peak 22,560 (Final 21,309) | Time 93.96s
+  -> Candidate Fitness=51.00 (delta=-2.67) | Avg Ante=5.17 | Win Rate=0.0% -> ACCEPTED (p=0.33)
+
+[Iter 08/25] T=2.231 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [IEMBUBN8]: Won=False | Ante 6 | Blinds 19/24 | Peak 36,582 (Final 14,461) | Time 121.24s
+    Run 2/6 [94RXW4CW]: Won=False | Ante 7 | Blinds 19/24 | Peak 61,275 (Final 47,640) | Time 157.86s
+    Run 3/6 [WR2NJGAH]: Won=False | Ante 3 | Blinds  7/24 | Peak 10,200 (Final 2,985) | Time 41.06s
+    Run 4/6 [1N7GDTVB]: Won=False | Ante 4 | Blinds  9/24 | Peak 10,088 (Final 9,024) | Time 80.07s
+    Run 5/6 [MEYWSHNL]: Won=False | Ante 1 | Blinds  1/24 | Peak 344 (Final 327) | Time 9.97s
+    Run 6/6 [QG68QDFG]: Won=False | Ante 5 | Blinds 13/24 | Peak 17,184 (Final 9,568) | Time 96.15s
+  -> Candidate Fitness=44.83 (delta=-6.17) | Avg Ante=4.33 | Win Rate=0.0% -> REJECTED (p=0.06)
+
+[Iter 09/25] T=2.053 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [NXS829Q4]: Won=False | Ante 5 | Blinds 14/24 | Peak 36,900 (Final 20,844) | Time 92.05s
+    Run 2/6 [RMRF1R7F]: Won=False | Ante 4 | Blinds 10/24 | Peak 7,148 (Final 5,706) | Time 53.41s
+    Run 3/6 [XVVVR2U7]: Won=False | Ante 5 | Blinds 12/24 | Peak 15,116 (Final 11,137) | Time 96.31s
+    Run 4/6 [WH3FSQXQ]: Won=False | Ante 3 | Blinds  5/24 | Peak 4,800 (Final 596) | Time 35.63s
+    Run 5/6 [396L2YVA]: Won=False | Ante 4 | Blinds 10/24 | Peak 7,706 (Final 7,706) | Time 53.22s
+    Run 6/6 [UPUM7RDR]: Won=False | Ante 4 | Blinds 10/24 | Peak 9,702 (Final 5,215) | Time 80.82s
+  -> Candidate Fitness=40.92 (delta=-10.08) | Avg Ante=4.17 | Win Rate=0.0% -> REJECTED (p=0.01)
+
+[Iter 10/25] T=1.889 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [VU85ISJW]: Won=False | Ante 4 | Blinds  9/24 | Peak 9,835 (Final 6,869) | Time 51.72s
+    Run 2/6 [GPTWGQ38]: Won=False | Ante 4 | Blinds 10/24 | Peak 8,392 (Final 8,392) | Time 76.18s
+    Run 3/6 [KH5U5MYR]: Won=False | Ante 6 | Blinds 16/24 | Peak 31,374 (Final 30,044) | Time 102.92s
+    Run 4/6 [QBT66AM7]: Won=False | Ante 6 | Blinds 16/24 | Peak 37,334 (Final 24,613) | Time 115.04s
+    Run 5/6 [W9UDU4JL]: Won=False | Ante 4 | Blinds 11/24 | Peak 11,955 (Final 10,495) | Time 70.74s
+    Run 6/6 [5VIJBI68]: Won=False | Ante 4 | Blinds 11/24 | Peak 8,280 (Final 4,675) | Time 84.64s
+  -> Candidate Fitness=47.98 (delta=-3.02) | Avg Ante=4.67 | Win Rate=0.0% -> ACCEPTED (p=0.20)
+
+[Iter 11/25] T=1.738 | Current Best Fitness=53.67 (Avg Ante 5.33)
+    Run 1/6 [55SDXNMY]: Won=False | Ante 5 | Blinds 13/24 | Peak 18,453 (Final 18,453) | Time 83.81s
+    Run 2/6 [M1W2C225]: Won=False | Ante 6 | Blinds 19/24 | Peak 45,048 (Final 31,349) | Time 180.16s
+    Run 3/6 [YT46Y8E9]: Won=False | Ante 8 | Blinds 22/24 | Peak 85,030 (Final 53,672) | Time 211.01s
+    Run 4/6 [Z3BLBUFC]: Won=False | Ante 8 | Blinds 21/24 | Peak 81,940 (Final 47,937) | Time 141.61s
+    Run 5/6 [WML7MXJQ]: Won=False | Ante 7 | Blinds 19/24 | Peak 110,061 (Final 110,061) | Time 136.04s
+    Run 6/6 [K6LXUHED]: Won=False | Ante 3 | Blinds  8/24 | Peak 5,791 (Final 2,816) | Time 45.88s
+  -> NEW BEST! Fitness=65.72 | Avg Ante=6.17 | Win Rate=0.0%
+
+[Iter 12/25] T=1.599 | Current Best Fitness=65.72 (Avg Ante 6.17)
+    Run 1/6 [RGQ1WBQD]: Won=False | Ante 6 | Blinds 15/24 | Peak 23,413 (Final 12,766) | Time 110.03s
+    Run 2/6 [1EHU9JTQ]: Won=False | Ante 7 | Blinds 20/24 | Peak 77,457 (Final 51,294) | Time 124.41s
+    Run 3/6 [7WL4URZZ]: Won=False | Ante 2 | Blinds  2/24 | Peak 764 (Final 764) | Time 23.23s
+    Run 4/6 [IUMJBHYI]: Won=False | Ante 1 | Blinds  1/24 | Peak 700 (Final 562) | Time 15.29s
+    Run 5/6 [VFANPPF9]: Won=False | Ante 1 | Blinds  1/24 | Peak 352 (Final 352) | Time 11.58s
+    Run 6/6 [UHC9VLDN]: Won=False | Ante 5 | Blinds 14/24 | Peak 33,042 (Final 5,418) | Time 104.27s
+  -> Candidate Fitness=36.01 (delta=-29.71) | Avg Ante=3.67 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 13/25] T=1.471 | Current Best Fitness=65.72 (Avg Ante 6.17)
+    Run 1/6 [5R9MQCM6]: Won=False | Ante 7 | Blinds 19/24 | Peak 106,396 (Final 45,511) | Time 225.7s
+    Run 2/6 [H1N7QQEP]: Won=False | Ante 4 | Blinds 10/24 | Peak 7,242 (Final 3,401) | Time 82.32s
+    Run 3/6 [CTP3WVNI]: Won=False | Ante 3 | Blinds  7/24 | Peak 3,230 (Final 3,230) | Time 110.74s
+    Run 4/6 [C6ICVGNR]: Won=False | Ante 2 | Blinds  4/24 | Peak 1,410 (Final 1,410) | Time 43.3s
+    Run 5/6 [H9SPGPLI]: Won=False | Ante 5 | Blinds 12/24 | Peak 13,176 (Final 9,432) | Time 64.58s
+    Run 6/6 [Z5QVCIHC]: Won=False | Ante 7 | Blinds 19/24 | Peak 53,697 (Final 49,804) | Time 148.15s
+  -> Candidate Fitness=47.07 (delta=-18.65) | Avg Ante=4.67 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 14/25] T=1.353 | Current Best Fitness=65.72 (Avg Ante 6.17)
+    Run 1/6 [CF3KEX2H]: Won=False | Ante 4 | Blinds 11/24 | Peak 10,134 (Final 9,052) | Time 83.38s
+    Run 2/6 [WTMTD3G6]: Won=False | Ante 5 | Blinds 16/24 | Peak 28,095 (Final 17,078) | Time 108.32s
+    Run 3/6 [2XA7MTM2]: Won=False | Ante 5 | Blinds 13/24 | Peak 25,476 (Final 21,165) | Time 77.44s
+    Run 4/6 [LSVYQQYI]: Won=False | Ante 4 | Blinds 10/24 | Peak 7,840 (Final 7,458) | Time 56.02s
+    Run 5/6 [JL9VNS9C]: Won=False | Ante 4 | Blinds 10/24 | Peak 8,899 (Final 7,907) | Time 72.49s
+    Run 6/6 [9XL9H1RY]: Won=True  | Ante 9 | Blinds 21/24 | Peak 123,060 (Final 123,060) | Time 138.99s
+  -> NEW BEST! Fitness=69.78 | Avg Ante=5.17 | Win Rate=16.67%
+
+[Iter 15/25] T=1.245 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [7XHIUVW6]: Won=False | Ante 6 | Blinds 14/24 | Peak 45,323 (Final 23,925) | Time 95.56s
+    Run 2/6 [QF8Z1R43]: Won=False | Ante 4 | Blinds 11/24 | Peak 15,095 (Final 6,988) | Time 65.82s
+    Run 3/6 [95ILPAWI]: Won=False | Ante 2 | Blinds  3/24 | Peak 768 (Final 342) | Time 23.2s
+    Run 4/6 [CWWYCLBD]: Won=False | Ante 4 | Blinds 11/24 | Peak 10,460 (Final 9,314) | Time 60.52s
+    Run 5/6 [K86W3XTK]: Won=True  | Ante 9 | Blinds 22/24 | Peak 159,725 (Final 107,388) | Time 129.49s
+    Run 6/6 [PNMDV78G]: Won=False | Ante 6 | Blinds 10/24 | Peak 37,018 (Final 37,018) | Time 76.99s
+  -> Candidate Fitness=64.83 (delta=-4.95) | Avg Ante=5.17 | Win Rate=16.67% -> REJECTED (p=0.02)
+
+[Iter 16/25] T=1.145 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [1U8AM97I]: Won=False | Ante 5 | Blinds 13/24 | Peak 18,697 (Final 16,284) | Time 92.53s
+    Run 2/6 [9QCZ5MQF]: Won=False | Ante 3 | Blinds  8/24 | Peak 5,167 (Final 2,238) | Time 47.1s
+    Run 3/6 [SXNSS88U]: Won=False | Ante 2 | Blinds  5/24 | Peak 2,280 (Final 1,399) | Time 38.48s
+    Run 4/6 [UYGA1RLB]: Won=False | Ante 6 | Blinds 15/24 | Peak 90,106 (Final 39,850) | Time 102.87s
+    Run 5/6 [PRP2DCNJ]: Won=False | Ante 1 | Blinds  1/24 | Peak 508 (Final 508) | Time 11.68s
+    Run 6/6 [C8ITMTBL]: Won=False | Ante 1 | Blinds  1/24 | Peak 1,000 (Final 368) | Time 12.71s
+  -> Candidate Fitness=29.66 (delta=-40.12) | Avg Ante=3.0 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 17/25] T=1.054 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [6DQYV672]: Won=False | Ante 2 | Blinds  3/24 | Peak 923 (Final 923) | Time 30.32s
+    Run 2/6 [JXLYGXLE]: Won=False | Ante 7 | Blinds 20/24 | Peak 52,017 (Final 39,168) | Time 154.22s
+    Run 3/6 [V3VE7EIB]: Won=False | Ante 6 | Blinds 14/24 | Peak 29,286 (Final 9,573) | Time 89.69s
+    Run 4/6 [J22CLYUD]: Won=False | Ante 5 | Blinds 12/24 | Peak 16,200 (Final 16,200) | Time 106.32s
+    Run 5/6 [BQ6UV3A8]: Won=False | Ante 4 | Blinds 11/24 | Peak 8,936 (Final 8,936) | Time 70.24s
+    Run 6/6 [5GI3TCY4]: Won=False | Ante 5 | Blinds 13/24 | Peak 36,663 (Final 36,663) | Time 94.6s
+  -> Candidate Fitness=48.36 (delta=-21.42) | Avg Ante=4.83 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 18/25] T=0.969 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [FCU6258U]: Won=False | Ante 5 | Blinds 13/24 | Peak 19,814 (Final 19,814) | Time 94.16s
+    Run 2/6 [97LT38VY]: Won=False | Ante 5 | Blinds 13/24 | Peak 20,147 (Final 10,791) | Time 102.52s
+    Run 3/6 [GITB3U2M]: Won=False | Ante 3 | Blinds  7/24 | Peak 5,830 (Final 3,354) | Time 44.55s
+    Run 4/6 [S1N7PEBT]: Won=False | Ante 3 | Blinds  6/24 | Peak 2,828 (Final 1,607) | Time 39.25s
+    Run 5/6 [9XZT8EN4]: Won=True  | Ante 9 | Blinds 20/24 | Peak 165,311 (Final 165,311) | Time 172.94s
+    Run 6/6 [RRXTIMXT]: Won=False | Ante 3 | Blinds  8/24 | Peak 3,708 (Final 2,480) | Time 63.22s
+  -> Candidate Fitness=61.80 (delta=-7.98) | Avg Ante=4.67 | Win Rate=16.67% -> REJECTED (p=0.00)
+
+[Iter 19/25] T=0.892 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [HEGJQYG9]: Won=False | Ante 7 | Blinds 18/24 | Peak 51,357 (Final 50,394) | Time 119.52s
+    Run 2/6 [9XMA8TDT]: Won=False | Ante 5 | Blinds 14/24 | Peak 19,318 (Final 19,318) | Time 94.31s
+    Run 3/6 [P88T5HBA]: Won=False | Ante 3 | Blinds  8/24 | Peak 7,524 (Final 864) | Time 38.71s
+    Run 4/6 [3HX3NLU4]: Won=False | Ante 4 | Blinds 10/24 | Peak 7,842 (Final 5,628) | Time 63.7s
+    Run 5/6 [K5AT8GEG]: Won=False | Ante 5 | Blinds 13/24 | Peak 44,656 (Final 18,669) | Time 87.94s
+    Run 6/6 [HXRDDLSP]: Won=False | Ante 7 | Blinds 15/24 | Peak 45,978 (Final 35,852) | Time 127.12s
+  -> Candidate Fitness=51.57 (delta=-18.20) | Avg Ante=5.17 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 20/25] T=0.820 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [J9LR6DHD]: Won=False | Ante 6 | Blinds 16/24 | Peak 35,032 (Final 35,032) | Time 120.0s
+    Run 2/6 [WDMZECZU]: Won=False | Ante 4 | Blinds 11/24 | Peak 7,782 (Final 1,670) | Time 82.96s
+    Run 3/6 [42YC4NQH]: Won=False | Ante 4 | Blinds 10/24 | Peak 9,770 (Final 9,770) | Time 60.71s
+    Run 4/6 [4UEAW7FT]: Won=False | Ante 5 | Blinds 14/24 | Peak 25,987 (Final 9,757) | Time 103.36s
+    Run 5/6 [SUB3Y398]: Won=False | Ante 5 | Blinds 13/24 | Peak 23,799 (Final 16,929) | Time 90.36s
+    Run 6/6 [MERNKICY]: Won=False | Ante 5 | Blinds 14/24 | Peak 26,830 (Final 21,552) | Time 115.69s
+  -> Candidate Fitness=50.83 (delta=-18.95) | Avg Ante=4.83 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 21/25] T=0.755 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [E2VBYQ76]: Won=False | Ante 5 | Blinds 12/24 | Peak 11,688 (Final 3,144) | Time 69.19s
+    Run 2/6 [K9XNI85Y]: Won=False | Ante 5 | Blinds 12/24 | Peak 14,896 (Final 12,872) | Time 76.57s
+    Run 3/6 [44MTTZZK]: Won=False | Ante 5 | Blinds 14/24 | Peak 27,586 (Final 27,586) | Time 77.94s
+    Run 4/6 [GRDQYGSY]: Won=False | Ante 8 | Blinds 20/24 | Peak 99,086 (Final 54,600) | Time 178.93s
+    Run 5/6 [NW1KD4TN]: Won=False | Ante 3 | Blinds  6/24 | Peak 1,945 (Final 1,072) | Time 46.75s
+    Run 6/6 [6DRPGFUF]: Won=False | Ante 5 | Blinds 13/24 | Peak 20,420 (Final 20,420) | Time 101.27s
+  -> Candidate Fitness=51.06 (delta=-18.71) | Avg Ante=5.17 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 22/25] T=0.694 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [IWAYWQ8Y]: Won=False | Ante 7 | Blinds 20/24 | Peak 96,975 (Final 59,116) | Time 137.96s
+    Run 2/6 [NP68I73N]: Won=False | Ante 4 | Blinds 10/24 | Peak 6,990 (Final 6,794) | Time 59.26s
+    Run 3/6 [UKFWLD6U]: Won=False | Ante 7 | Blinds 18/24 | Peak 79,992 (Final 18,333) | Time 162.72s
+    Run 4/6 [2D3P7735]: Won=False | Ante 5 | Blinds 13/24 | Peak 17,210 (Final 16,962) | Time 105.57s
+    Run 5/6 [8FVFJIB6]: Won=False | Ante 4 | Blinds 11/24 | Peak 11,526 (Final 3,666) | Time 73.14s
+    Run 6/6 [15AJHFHD]: Won=False | Ante 7 | Blinds 20/24 | Peak 70,678 (Final 49,869) | Time 135.59s
+  -> Candidate Fitness=59.67 (delta=-10.11) | Avg Ante=5.67 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 23/25] T=0.639 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [TJDF2KBL]: Won=False | Ante 5 | Blinds 14/24 | Peak 18,858 (Final 14,872) | Time 89.89s
+    Run 2/6 [VG145II5]: Won=False | Ante 4 | Blinds  9/24 | Peak 20,445 (Final 5,784) | Time 61.72s
+    Run 3/6 [NCUJ41I3]: Won=False | Ante 5 | Blinds 13/24 | Peak 26,210 (Final 4,050) | Time 94.88s
+    Run 4/6 [B2GRDQGH]: Won=False | Ante 4 | Blinds  9/24 | Peak 7,236 (Final 3,081) | Time 60.76s
+    Run 5/6 [I8MLV4FA]: Won=False | Ante 5 | Blinds 13/24 | Peak 24,494 (Final 15,153) | Time 100.89s
+    Run 6/6 [XZKXTDIR]: Won=False | Ante 4 | Blinds 10/24 | Peak 9,328 (Final 9,328) | Time 79.2s
+  -> Candidate Fitness=45.11 (delta=-24.66) | Avg Ante=4.5 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 24/25] T=0.588 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [4VRV2NB3]: Won=False | Ante 5 | Blinds 11/24 | Peak 29,646 (Final 10,312) | Time 94.42s
+    Run 2/6 [KWY6NYTY]: Won=False | Ante 8 | Blinds 21/24 | Peak 83,273 (Final 81,675) | Time 206.04s
+    Run 3/6 [TS6D8M5Y]: Won=False | Ante 6 | Blinds 14/24 | Peak 63,168 (Final 18,558) | Time 104.43s
+    Run 4/6 [VI4UD282]: Won=False | Ante 1 | Blinds  2/24 | Peak 540 (Final 540) | Time 21.22s
+    Run 5/6 [NXND1JGA]: Won=False | Ante 3 | Blinds  7/24 | Peak 3,500 (Final 1,394) | Time 49.66s
+    Run 6/6 [TUJ6F57R]: Won=False | Ante 4 | Blinds  9/24 | Peak 8,211 (Final 402) | Time 68.6s
+  -> Candidate Fitness=43.26 (delta=-26.52) | Avg Ante=4.5 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+[Iter 25/25] T=0.541 | Current Best Fitness=69.78 (Avg Ante 5.17)
+    Run 1/6 [JF73VFLY]: Won=False | Ante 4 | Blinds 10/24 | Peak 9,384 (Final 6,562) | Time 78.2s
+    Run 2/6 [AHIJ3LZU]: Won=False | Ante 4 | Blinds 11/24 | Peak 9,476 (Final 9,476) | Time 85.32s
+    Run 3/6 [Y4I58Z2K]: Won=False | Ante 2 | Blinds  5/24 | Peak 1,586 (Final 1,586) | Time 39.54s
+    Run 4/6 [GC5CGDFX]: Won=False | Ante 6 | Blinds 14/24 | Peak 29,974 (Final 20,549) | Time 90.7s
+    Run 5/6 [AWIPQAXV]: Won=False | Ante 6 | Blinds 15/24 | Peak 33,770 (Final 22,150) | Time 136.46s
+    Run 6/6 [E81DUV2A]: Won=False | Ante 6 | Blinds 17/24 | Peak 39,024 (Final 31,578) | Time 110.49s
+  -> Candidate Fitness=47.50 (delta=-22.28) | Avg Ante=4.67 | Win Rate=0.0% -> REJECTED (p=0.00)
+
+=== Simulated Annealing Complete ===
+Best Fitness:     69.78
+Best Win Rate:    16.67%
+Best Avg Ante:    5.17
+Best Avg Blinds:  13.5/24
+Saved best weights to: C:\Users\Minerva\Desktop\myBalatroAI\results\annealing\sa_weights_20261216_141202.json
+PS C:\Users\Minerva\Desktop\myBalatroAI>
+
+PS C:\Users\Minerva\Desktop\myBalatroAI> uv run benchmark.py
+Loaded best_weights from results\annealing\sa_weights_20261216_141202.json (best_fitness=69.7752)
+
+=== Benchmarking 'sa_best' over 50 runs ===
+[Run 01/50] [BXXWH6YV] Won (Ante 8): False | Ante Reached: 3 | Blinds Cleared:  8/24 | Peak Chips: 5,412 | Final Chips: 792 | Time: 47.53s | Win Rate: 0.0%
+[Run 02/50] [TDM5MW46] Won (Ante 8): False | Ante Reached: 2 | Blinds Cleared:  4/24 | Peak Chips: 1,998 | Final Chips: 1,097 | Time: 28.25s | Win Rate: 0.0%
+[Run 03/50] [VBIUXMBR] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 13/24 | Peak Chips: 22,864 | Final Chips: 7,106 | Time: 102.99s | Win Rate: 0.0%
+[Run 04/50] [MAT4DFJ7] Won (Ante 8): False | Ante Reached: 8 | Blinds Cleared: 15/24 | Peak Chips: 143,901 | Final Chips: 143,901 | Time: 133.66s | Win Rate: 0.0%
+[Run 05/50] [4DBNL8Y1] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared: 10/24 | Peak Chips: 7,521 | Final Chips: 3,367 | Time: 70.06s | Win Rate: 0.0%
+[Run 06/50] [ADWJZRN3] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared: 11/24 | Peak Chips: 13,137 | Final Chips: 7,821 | Time: 70.05s | Win Rate: 0.0%
+[Run 07/50] [9GAKMCI8] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 16/24 | Peak Chips: 33,490 | Final Chips: 5,969 | Time: 123.98s | Win Rate: 0.0%
+[Run 08/50] [9LLP3UW6] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 16/24 | Peak Chips: 32,511 | Final Chips: 24,037 | Time: 101.17s | Win Rate: 0.0%
+[Run 09/50] [YS1M591T] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 13/24 | Peak Chips: 20,873 | Final Chips: 20,873 | Time: 105.23s | Win Rate: 0.0%
+[Run 10/50] [9AH6GJB9] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 14/24 | Peak Chips: 26,688 | Final Chips: 6,744 | Time: 85.09s | Win Rate: 0.0%
+[Run 11/50] [8I19IAV6] Won (Ante 8): False | Ante Reached: 8 | Blinds Cleared: 21/24 | Peak Chips: 83,544 | Final Chips: 79,241 | Time: 179.74s | Win Rate: 0.0%
+[Run 12/50] [NJ5PC4JM] Won (Ante 8): False | Ante Reached: 3 | Blinds Cleared:  7/24 | Peak Chips: 5,940 | Final Chips: 1,704 | Time: 55.02s | Win Rate: 0.0%
+[Run 13/50] [XWWC3B8V] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 11/24 | Peak Chips: 15,042 | Final Chips: 4,498 | Time: 71.66s | Win Rate: 0.0%
+[Run 14/50] [92KUZCIU] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared: 10/24 | Peak Chips: 6,612 | Final Chips: 6,612 | Time: 60.47s | Win Rate: 0.0%
+[Run 15/50] [Z3IKABTJ] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 14/24 | Peak Chips: 21,828 | Final Chips: 20,384 | Time: 103.79s | Win Rate: 0.0%
+[Run 16/50] [8CBUXQH7] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared: 11/24 | Peak Chips: 7,529 | Final Chips: 1,540 | Time: 60.34s | Win Rate: 0.0%
+[Run 17/50] [LD8R15ER] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared: 11/24 | Peak Chips: 15,174 | Final Chips: 2,808 | Time: 66.51s | Win Rate: 0.0%
+[Run 18/50] [5IWEWQDL] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared: 13/24 | Peak Chips: 10,971 | Final Chips: 7,038 | Time: 85.38s | Win Rate: 0.0%
+[Run 19/50] [LMXW732M] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared: 10/24 | Peak Chips: 9,006 | Final Chips: 1,470 | Time: 57.03s | Win Rate: 0.0%
+[Run 20/50] [KHXTWL99] Won (Ante 8): False | Ante Reached: 3 | Blinds Cleared:  7/24 | Peak Chips: 4,694 | Final Chips: 4,596 | Time: 52.44s | Win Rate: 0.0%
+[Run 21/50] [AM6BF7AT] Won (Ante 8): False | Ante Reached: 3 | Blinds Cleared:  4/24 | Peak Chips: 1,854 | Final Chips: 1,854 | Time: 40.41s | Win Rate: 0.0%
+[Run 22/50] [8J1U15NZ] Won (Ante 8): False | Ante Reached: 3 | Blinds Cleared:  7/24 | Peak Chips: 6,552 | Final Chips: 2,970 | Time: 46.38s | Win Rate: 0.0%
+[Run 23/50] [X549A37B] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 14/24 | Peak Chips: 27,818 | Final Chips: 5,159 | Time: 99.55s | Win Rate: 0.0%
+[Run 24/50] [3YE2EQVR] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 13/24 | Peak Chips: 15,090 | Final Chips: 15,090 | Time: 85.64s | Win Rate: 0.0%
+[Run 25/50] [DP7CAI5V] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 14/24 | Peak Chips: 23,994 | Final Chips: 15,810 | Time: 86.76s | Win Rate: 0.0%
+[Run 26/50] [EHAZDTGX] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 13/24 | Peak Chips: 42,090 | Final Chips: 31,102 | Time: 101.28s | Win Rate: 0.0%
+[Run 27/50] [J4Z7Q44R] Won (Ante 8): False | Ante Reached: 7 | Blinds Cleared: 19/24 | Peak Chips: 57,504 | Final Chips: 24,087 | Time: 163.83s | Win Rate: 0.0%
+[Run 28/50] [6WV46GZK] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 17/24 | Peak Chips: 35,085 | Final Chips: 12,412 | Time: 117.02s | Win Rate: 0.0%
+[Run 29/50] [YZ53P2ZU] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 12/24 | Peak Chips: 15,995 | Final Chips: 15,995 | Time: 91.62s | Win Rate: 0.0%
+[Run 30/50] [SDWXL7FU] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 13/24 | Peak Chips: 20,983 | Final Chips: 20,983 | Time: 104.1s | Win Rate: 0.0%
+[Run 31/50] [CFWQ5AQB] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 13/24 | Peak Chips: 38,871 | Final Chips: 38,871 | Time: 75.88s | Win Rate: 0.0%
+[Run 32/50] [GNNLA1VN] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 12/24 | Peak Chips: 19,606 | Final Chips: 14,136 | Time: 87.24s | Win Rate: 0.0%
+[Run 33/50] [YQP7A4WB] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 16/24 | Peak Chips: 12,546 | Final Chips: 12,363 | Time: 102.83s | Win Rate: 0.0%
+[Run 34/50] [LM6R5223] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 15/24 | Peak Chips: 34,505 | Final Chips: 23,606 | Time: 125.7s | Win Rate: 0.0%
+[Run 35/50] [4N35CUBZ] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared:  8/24 | Peak Chips: 5,400 | Final Chips: 4,417 | Time: 56.39s | Win Rate: 0.0%
+[Run 36/50] [P6T223C9] Won (Ante 8): False | Ante Reached: 8 | Blinds Cleared: 18/24 | Peak Chips: 97,409 | Final Chips: 55,957 | Time: 126.66s | Win Rate: 0.0%
+[Run 37/50] [YPCHUFQ2] Won (Ante 8): False | Ante Reached: 8 | Blinds Cleared: 20/24 | Peak Chips: 88,004 | Final Chips: 58,301 | Time: 181.6s | Win Rate: 0.0%
+[Run 38/50] [MALXPGA6] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 16/24 | Peak Chips: 39,207 | Final Chips: 23,383 | Time: 114.41s | Win Rate: 0.0%
+[Run 39/50] [44RV2NXF] Won (Ante 8): False | Ante Reached: 4 | Blinds Cleared:  8/24 | Peak Chips: 5,814 | Final Chips: 4,882 | Time: 69.79s | Win Rate: 0.0%
+[Run 40/50] [8PUD29IC] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 14/24 | Peak Chips: 34,974 | Final Chips: 26,808 | Time: 104.68s | Win Rate: 0.0%
+[Run 41/50] [MVNLEYHV] Won (Ante 8): False | Ante Reached: 7 | Blinds Cleared: 20/24 | Peak Chips: 60,573 | Final Chips: 48,942 | Time: 141.52s | Win Rate: 0.0%
+[Run 42/50] [1QV872CL] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 12/24 | Peak Chips: 20,355 | Final Chips: 8,634 | Time: 69.26s | Win Rate: 0.0%
+[Run 43/50] [JSSG1KJY] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 17/24 | Peak Chips: 31,018 | Final Chips: 13,447 | Time: 120.91s | Win Rate: 0.0%
+[Run 44/50] [RCKBE7I4] Won (Ante 8): True  | Ante Reached: 9 | Blinds Cleared: 21/24 | Peak Chips: 284,220 | Final Chips: 182,519 | Time: 151.21s | Win Rate: 2.3%
+    -> Winning Loadout: [j_raised_fist, j_vampire, j_obelisk, j_hologram, j_trio]
+[Run 45/50] [DTBL7YZF] Won (Ante 8): False | Ante Reached: 2 | Blinds Cleared:  5/24 | Peak Chips: 1,766 | Final Chips: 946 | Time: 37.85s | Win Rate: 2.2%
+[Run 46/50] [UQMXP1DU] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 14/24 | Peak Chips: 22,958 | Final Chips: 15,935 | Time: 97.36s | Win Rate: 2.2%
+[Run 47/50] [1DBH359R] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 10/24 | Peak Chips: 12,174 | Final Chips: 9,798 | Time: 69.9s | Win Rate: 2.1%
+[Run 48/50] [GTUGDT94] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 17/24 | Peak Chips: 38,199 | Final Chips: 27,697 | Time: 116.69s | Win Rate: 2.1%
+[Run 49/50] [3IYFKBDV] Won (Ante 8): False | Ante Reached: 6 | Blinds Cleared: 15/24 | Peak Chips: 51,624 | Final Chips: 23,863 | Time: 110.25s | Win Rate: 2.0%
+[Run 50/50] [9D6M9X8Z] Won (Ante 8): False | Ante Reached: 5 | Blinds Cleared: 14/24 | Peak Chips: 17,389 | Final Chips: 7,168 | Time: 95.15s | Win Rate: 2.0%
+
+--- Summary (sa_best) ---
+Fitness Score:     53.2596
+Win Rate (Ante 8): 2.0% (1/50)
+Avg Ante Reached:  5.12
+Avg Blinds Cleared:12.92 / 24
+Avg Peak Chips:    33,046
+Avg Final Score:   21,975
+Saved results to:  C:\Users\Minerva\Desktop\myBalatroAI\results ({summaries, runs, decisions})
+
+PS C:\Users\Minerva\Desktop\myBalatroAI>

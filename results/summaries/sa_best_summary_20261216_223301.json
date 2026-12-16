@@ -1,0 +1,28 @@
+{
+  "label": "sa_best",
+  "timestamp": "20261216_223301",
+  "num_runs": 50,
+  "win_rate_pct": 2.0,
+  "wins": 1,
+  "avg_ante": 5.12,
+  "avg_blinds_cleared": 12.92,
+  "avg_peak_chips": 33046.24,
+  "avg_final_score": 21974.66,
+  "weights": {
+    "w_chips": 1.1,
+    "w_flat_mult": 5.8561,
+    "w_x_mult": 33.4477,
+    "w_x_mult_ante_scale": 0.2006,
+    "w_flat_ante_decay": 0.1617,
+    "w_econ_joker": 11.0,
+    "w_money": 1.2057,
+    "w_planet": 10.0287,
+    "w_tarot": 5.7125,
+    "w_voucher": 16.0,
+    "w_discard_bias": 0.3286,
+    "w_skip_threshold": 11.0241,
+    "w_reroll_prior": 10.0,
+    "w_synergy": 14.0
+  },
+  "fitness": 53.2596
+}
