@@ -9,6 +9,17 @@ An Intro to AI (CSC 171) project that plays real runs of **Balatro** (Ante 1 thr
 * **Steepest-Ascent Hill-Climbing (`search.py` & `heuristics.py`):** Iteratively selects single-step shop actions (buy, sell, swap, reroll, rearrange, or leave) that maximize build evaluation while preserving interest-capped economy reserves.
 * **Simulated Annealing (`annealing.py`):** Optimizes the 14 scalar heuristic weights across real runs using a composite fitness function combining Ante 8 wins, blinds cleared, Ante reached, and log-scaled peak chips.
 
+## Dataset & Experimental Results (`results/`)
+
+All empirical benchmark logs and optimization trajectories used in the research paper are stored in the `results/` directory so evaluators can inspect and compare the configurations directly without re-running the game:
+
+* **Aggregate Summaries (`results/summaries/`):** Contains the 50-episode validation summaries comparing the hand-crafted baseline against the Simulated Annealing-optimized weights:
+  * `results/summaries/baseline_summary_20261216_064626.json` — Aggregate metrics (`win_rate`, `avg_ante`, `avg_blinds_cleared`, `avg_peak_chips`, `avg_final_score`, `fitness`) and `BASE_WEIGHTS` parameters.
+  * `results/summaries/sa_best_summary_20261216_223301.json` — Aggregate metrics and tuned parameter vector (`sa_best`) selected from Iteration 14 of Simulated Annealing.
+* **Per-Episode Metrics (`results/runs/`):** Episode-level CSV tables (`baseline_runs_20261216_064626.csv` and `sa_best_runs_20261216_223301.csv`) recording random seeds, win/loss flags, Ante reached, blinds cleared, peak round chips, execution duration, and final Joker loadouts on Ante 8 wins.
+* **Action & Decision Traces (`results/decisions/`):** Complete JSON action logs (`baseline_decisions_20261216_064626.json` and `sa_best_decisions_20261216_223301.json`) detailing every play, discard, shop purchase/reroll, and booster pack pick across all 50 episodes per configuration.
+* **Annealing Trajectory & Checkpoints (`results/annealing/`):** Iteration-by-iteration Simulated Annealing weight logs (`sa_weights_20261216_141202.json`).
+
 ## Prerequisites & Installation
 
 Before running the bot, install the required modding and Python tools listed in the [BalatroBot Installation Guide](https://coder.github.io/balatrobot/latest/installation/):
